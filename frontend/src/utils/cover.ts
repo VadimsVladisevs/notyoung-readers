@@ -7,18 +7,15 @@ export const COVER_PLACEHOLDER = 'cover-placeholder.svg';
 export const COVER_TYPE = 'image/jpeg';
 export const COVER_MAX_BYTES = 2 * 1024 * 1024;
 
-/**
- * The cover URL, or the placeholder. A re-uploaded cover can keep its name, so `?v=<updatedAt>` (which an
- * upload changes) makes the browser load the new one without a page reload.
- */
+/** The cover URL, or the placeholder. `?v=<updatedAt>` skips a copy the browser cached before the last change. */
 export const coverSrc = (book: Pick<Book, 'image' | 'updatedAt'>): string => {
   if (!book.image) return COVER_PLACEHOLDER;
   return book.updatedAt ? `${book.image}?v=${encodeURIComponent(book.updatedAt)}` : book.image;
 };
 
-/** The book was saved, but uploading its cover failed. */
+/** The book was saved, but uploading its cover failed; `sessionExpired` = because the session is gone (401). */
 export class CoverUploadError extends Error {
-  constructor() {
+  constructor(public readonly sessionExpired = false) {
     super('Cover upload failed');
     this.name = 'CoverUploadError';
   }

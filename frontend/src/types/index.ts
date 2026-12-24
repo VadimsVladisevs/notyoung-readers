@@ -34,6 +34,8 @@ export interface BookDto {
   status: BookStatus;
   /** Required for `finished`; left out for any other status. */
   rating?: number;
+  /** The version being edited (`Book.updatedAt`); the backend answers 412 if the book has changed since. */
+  updatedAt?: string;
 }
 
 export interface FinishBookDto {

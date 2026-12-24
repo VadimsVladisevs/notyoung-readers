@@ -1,8 +1,10 @@
 package org.readersclub.api;
 
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.readersclub.IntegrationTest;
+import org.readersclub.api.factory.BookFactory;
 import org.readersclub.model.Book;
 import org.readersclub.model.BookStatus;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.readersclub.api.factory.BookFactory.createBook;
 import static org.springframework.data.mongodb.core.query.Criteria.where;
@@ -28,9 +31,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CoverControllerTests extends IntegrationTest {
 
     private static final String MISSING_ID = "000000000000000000000000";
-    // Smallest bytes that pass the JPEG check (SOI marker + start of a segment)
-    private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3};
-    private static final byte[] OTHER_JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE1, 9, 9};
+    private static final byte[] JPEG = BookFactory.jpeg(20);
+    private static final byte[] OTHER_JPEG = BookFactory.jpeg(25);
 
     @Autowired
     private GridFsTemplate gridFsTemplate;
@@ -93,53 +95,104 @@ class CoverControllerTests extends IntegrationTest {
     @Nested
     class Upload {
 
+        private String imageOf(Book book) {
+            return bookRepository.findById(book.getId()).orElseThrow().getImage();
+        }
+
+        private void assertServes(String image, byte[] bytes) throws Exception {
+            mockMvc.perform(get("/" + image)).andExpect(status().isOk()).andExpect(content().bytes(bytes));
+        }
+
         @Test
         void storesTheCoverUnderAGeneratedName() throws Exception {
             Book book = saveBook("Оруэлл", "1984", null);
 
             upload(book.getId(), jpeg(JPEG))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.image").value("images/oruell-1984.jpeg"));
+                    .andExpect(jsonPath("$.image").value(matchesPattern("images/oruell-1984-[0-9a-f]{24}\\.jpeg")));
 
-            assertEquals("images/oruell-1984.jpeg", bookRepository.findById(book.getId()).orElseThrow().getImage());
-            mockMvc.perform(get("/images/oruell-1984.jpeg"))
-                    .andExpect(status().isOk())
-                    .andExpect(content().bytes(JPEG));
+            assertServes(imageOf(book), JPEG);
         }
 
         @Test
-        void replacingKeepsOneFileAndServesTheNewBytes() throws Exception {
-            Book book = saveBook("Orwell", "1984", null);
-            upload(book.getId(), jpeg(JPEG)).andExpect(status().isOk());
-
-            upload(book.getId(), jpeg(OTHER_JPEG)).andExpect(status().isOk());
-
-            assertEquals(List.of("orwell-1984.jpeg"), storedNames());
-            mockMvc.perform(get("/images/orwell-1984.jpeg")).andExpect(content().bytes(OTHER_JPEG));
-        }
-
-        @Test
-        void replacingAfterATitleChangeDeletesTheOldFile() throws Exception {
+        void replacingStoresANewNameAndDeletesTheOldFile() throws Exception {
             storeFile("orwell-old.jpg", JPEG);
             Book book = saveBook("Orwell", "1984", "images/orwell-old.jpg");
 
-            upload(book.getId(), jpeg(OTHER_JPEG))
-                    .andExpect(jsonPath("$.image").value("images/orwell-1984.jpeg"));
+            upload(book.getId(), jpeg(OTHER_JPEG)).andExpect(status().isOk());
 
-            assertEquals(List.of("orwell-1984.jpeg"), storedNames());
+            assertEquals(List.of(imageOf(book)), storedNames().stream().map("images/"::concat).toList());
+            assertServes(imageOf(book), OTHER_JPEG);
         }
 
         @Test
-        void addsASuffixWhenAnotherBookUsesTheName() throws Exception {
-            Book other = saveBook("Orwell", "1984", "images/orwell-1984.jpeg");
-            storeFile("orwell-1984.jpeg", JPEG);
+        void keepsAFileThatAnotherBookUses() throws Exception {
+            storeFile("shared.jpg", JPEG);
+            saveBook("Orwell", "1984", "images/shared.jpg");
+            Book book = saveBook("Orwell", "1984", "images/shared.jpg");
+
+            upload(book.getId(), jpeg(OTHER_JPEG)).andExpect(status().isOk());
+
+            assertServes("images/shared.jpg", JPEG);
+        }
+
+        @Test
+        void uploadsForBooksWithTheSameNameAtTheSameTimeKeepTheirOwnBytes() throws Exception {
+            Book first = saveBook("Orwell", "1984", null);
+            Book second = saveBook("Orwell", "1984", null);
+
+            assertEquals(List.of(200, 200), inParallel(
+                    () -> upload(first.getId(), jpeg(JPEG)).andReturn().getResponse().getStatus(),
+                    () -> upload(second.getId(), jpeg(OTHER_JPEG)).andReturn().getResponse().getStatus()));
+
+            assertServes(imageOf(first), JPEG);
+            assertServes(imageOf(second), OTHER_JPEG);
+        }
+
+        @RepeatedTest(5)
+        void anUploadDuringAFinishKeepsTheRating() throws Exception {
+            Book book = saveBook("Orwell", "1984", null);
+            mockMvc.perform(patch("/api/books/{id}/start", book.getId()).with(admin())).andExpect(status().isOk());
+
+            assertEquals(List.of(200, 200), inParallel(
+                    () -> upload(book.getId(), jpeg(JPEG)).andReturn().getResponse().getStatus(),
+                    () -> mockMvc.perform(patch("/api/books/{id}/finish", book.getId()).with(admin())
+                                    .contentType(MediaType.APPLICATION_JSON).content("{\"rating\": 8}"))
+                            .andReturn().getResponse().getStatus()));
+
+            Book stored = bookRepository.findById(book.getId()).orElseThrow();
+            assertEquals(BookStatus.FINISHED, stored.getStatus());
+            assertEquals(8.0, stored.getRating());
+            assertServes(stored.getImage(), JPEG);
+        }
+
+        @Test
+        void rejectsADamagedJpegAndKeepsTheOldCover() throws Exception {
+            storeFile("orwell-old.jpg", JPEG);
+            Book book = saveBook("Orwell", "1984", "images/orwell-old.jpg");
+
+            for (int length : new int[]{3, 100, OTHER_JPEG.length / 2, OTHER_JPEG.length - 2}) {
+                upload(book.getId(), jpeg(Arrays.copyOf(OTHER_JPEG, length))).andExpect(status().isBadRequest());
+            }
+
+            assertEquals("images/orwell-old.jpg", imageOf(book));
+            assertServes("images/orwell-old.jpg", JPEG);
+        }
+
+        @Test
+        void rejectsTooManyPixels() throws Exception {
             Book book = saveBook("Orwell", "1984", null);
 
-            upload(book.getId(), jpeg(OTHER_JPEG))
-                    .andExpect(jsonPath("$.image").value("images/orwell-1984-2.jpeg"));
+            // A tiny file whose SOF0 header claims 65278 x 65278 px
+            byte[] huge = JPEG.clone();
+            for (int i = 0; i < huge.length - 9; i++) {
+                if (huge[i] == (byte) 0xFF && huge[i + 1] == (byte) 0xC0) {
+                    Arrays.fill(huge, i + 5, i + 9, (byte) 0xFE);
+                }
+            }
+            upload(book.getId(), jpeg(huge)).andExpect(status().isBadRequest());
 
-            assertEquals("images/orwell-1984.jpeg", bookRepository.findById(other.getId()).orElseThrow().getImage());
-            mockMvc.perform(get("/images/orwell-1984.jpeg")).andExpect(content().bytes(JPEG));
+            assertEquals(List.of(), storedNames());
         }
 
         @Test

@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoverNamesTests {
@@ -45,9 +46,10 @@ class CoverNamesTests {
     }
 
     @Test
-    void addsTheExtensionAndASuffixFromTwo() {
-        assertEquals("orwell-1984.jpeg", CoverNames.fileName("orwell-1984", 1));
-        assertEquals("orwell-1984-2.jpeg", CoverNames.fileName("orwell-1984", 2));
-        assertEquals("orwell-1984-3.jpeg", CoverNames.fileName("orwell-1984", 3));
+    void neverGivesTheSameNameTwice() {
+        String name = CoverNames.unique("Orwell", "1984");
+
+        assertTrue(name.matches("orwell-1984-[0-9a-f]{24}\\.jpeg"), name);
+        assertNotEquals(name, CoverNames.unique("Orwell", "1984"));
     }
 }

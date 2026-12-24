@@ -8,7 +8,9 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
 import org.readersclub.model.BookStatus;
 
-// Full edit of a book. The cover (image) can't be changed here; upload comes in Phase 10.
+import java.time.Instant;
+
+// Full edit of a book. The cover (image) can't be changed here; it has its own upload endpoint.
 @Builder
 public record BookDto(
 
@@ -30,7 +32,10 @@ public record BookDto(
         // Required for a finished book; ignored (stored as null) for any other status
         @Min(1)
         @Max(10)
-        Double rating
+        Double rating,
+
+        // The book's updatedAt when the editor loaded it; null only for a legacy book that has none
+        Instant updatedAt
 ) {
 
     @AssertTrue(message = "Book rating is missing. Min: 1, Max: 10")

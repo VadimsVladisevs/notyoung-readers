@@ -13,7 +13,12 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -72,5 +77,24 @@ public abstract class IntegrationTest {
                                 """.formatted(username, password)))
                 .andExpect(status().isOk())
                 .andReturn().getRequest().getSession(false);
+    }
+
+    /** Adds the book's current {@code updatedAt} to an edit body, like the UI does. */
+    protected String withVersion(String body, String bookId) {
+        return bookRepository.findById(bookId)
+                .map(book -> body.strip().replaceFirst("\\{", "{\"updatedAt\": \"" + book.getUpdatedAt() + "\", "))
+                .orElse(body);
+    }
+
+    /** Runs the calls at the same time and returns their results in order. */
+    @SafeVarargs
+    protected static <T> List<T> inParallel(Callable<T>... calls) throws Exception {
+        try (ExecutorService pool = Executors.newFixedThreadPool(calls.length)) {
+            List<T> results = new ArrayList<>();
+            for (Future<T> result : pool.invokeAll(List.of(calls))) {
+                results.add(result.get());
+            }
+            return results;
+        }
     }
 }

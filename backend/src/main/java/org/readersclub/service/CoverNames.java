@@ -1,12 +1,14 @@
 package org.readersclub.service;
 
+import org.bson.types.ObjectId;
+
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** Builds a cover file name `<author>-<title>.jpeg`: transliterated, lowercase, hyphens only. */
+/** Builds a cover file name `<author>-<title>-<unique suffix>.jpeg`: transliterated, lowercase, hyphens only. */
 public final class CoverNames {
 
     static final int MAX_LENGTH = 80;
@@ -37,9 +39,9 @@ public final class CoverNames {
         return joined.isEmpty() ? "cover" : joined;
     }
 
-    /** {@code n == 1} gives {@code base.jpeg}, otherwise {@code base-n.jpeg}. */
-    static String fileName(String base, int n) {
-        return (n == 1 ? base : base + "-" + n) + ".jpeg";
+    /** A name no other file has, so an upload never touches an existing cover. */
+    static String unique(String author, String title) {
+        return base(author, title) + "-" + new ObjectId().toHexString() + ".jpeg";
     }
 
     private static String slug(String text) {

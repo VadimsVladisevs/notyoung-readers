@@ -3,9 +3,7 @@ package org.readersclub.api;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.readersclub.exception.InvalidBookStateException;
 import org.readersclub.model.Book;
-import org.readersclub.model.BookStatus;
 import org.readersclub.model.Statistics;
 import org.readersclub.model.dto.BookDto;
 import org.readersclub.model.dto.CreateBookDto;
@@ -60,38 +58,19 @@ public class BookController {
     @PatchMapping("/books/{id}/update")
     public ResponseEntity<Book> updateBook(@PathVariable String id, @RequestBody @Valid BookDto bookDto) {
         log.info("Update book with id {}", id);
-        Book book = bookService.getBookById(id);
-
-        return new ResponseEntity<>(bookService.updateAndSave(book, bookDto), HttpStatus.OK);
+        return new ResponseEntity<>(bookService.updateAndSave(id, bookDto), HttpStatus.OK);
     }
 
     @PatchMapping("/books/{id}/finish")
     public ResponseEntity<Book> finishBook(@PathVariable String id, @RequestBody @Valid FinishBookDto bookDto) {
-        Book book = bookService.getBookById(id);
-
-        if (!BookStatus.PROGRESS.equals(book.getStatus())) {
-            log.error("Only Book with status 'PROGRESS' can be finished");
-            throw new InvalidBookStateException("Only Book with status 'PROGRESS' can be finished. Current status: '%s'".formatted(
-                    book.getStatus().toString().toUpperCase()));
-        }
-
-        return new ResponseEntity<>(bookService.finishAndSave(book, bookDto), HttpStatus.OK);
+        log.info("Finish book with id {}", id);
+        return new ResponseEntity<>(bookService.finishAndSave(id, bookDto), HttpStatus.OK);
     }
 
     @PatchMapping("/books/{id}/start")
     public ResponseEntity<Book> startBook(@PathVariable String id) {
         log.info("Start book with id {}", id);
-        Book book = bookService.getBookById(id);
-
-        if (!BookStatus.NEW.equals(book.getStatus())) {
-            log.error("Only Book with status 'NEW' can be started");
-            throw new InvalidBookStateException("Only Book with status 'NEW' can be started. Current status: '%s'".formatted(
-                    book.getStatus().toString().toUpperCase()));
-        }
-
-        Book updatedBook = bookService.startAndSave(book);
-
-        return new ResponseEntity<>(updatedBook, HttpStatus.OK);
+        return new ResponseEntity<>(bookService.startAndSave(id), HttpStatus.OK);
     }
 
     @GetMapping("/books/random")

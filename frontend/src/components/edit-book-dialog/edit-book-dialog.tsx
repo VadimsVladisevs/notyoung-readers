@@ -34,7 +34,7 @@ export interface EditBookDialogProps {
   onClose: () => void;
   /**
    * Saves the edit, then uploads the cover if a new one was chosen. Throws `ApiError` on failure (401 session
-   * gone, 409 another book in progress), or `CoverUploadError` when the edit was saved but the cover wasn't.
+   * gone, 409 another book in progress, 412 the book was changed meanwhile), or `CoverUploadError` when the edit was saved but the cover wasn't.
    */
   onSubmit: (book: BookDto, cover: File | null) => Promise<void>;
   /** Deletes the book; throws `ApiError` on failure. */

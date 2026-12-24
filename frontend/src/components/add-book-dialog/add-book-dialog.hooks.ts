@@ -57,7 +57,7 @@ export const useAddBookDialog = (
     } catch (err) {
       if (err instanceof CoverUploadError) {
         setSaved(true);
-        setError(t('dialogs.cover.uploadFailedAdd'));
+        setError(t(err.sessionExpired ? 'dialogs.cover.sessionExpiredAdd' : 'dialogs.cover.uploadFailedAdd'));
         return;
       }
       const sessionExpired = err instanceof ApiError && err.status === 401;

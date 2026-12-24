@@ -6,11 +6,13 @@ const QUALITY = 0.8;
 
 /**
  * Scales a cover down to {@link COVER_MAX_WIDTH} and re-encodes it as JPEG before upload, in the browser, so the
- * small server never decodes large images. Returns the original file if the result isn't smaller or anything fails.
+ * small server never handles large images. Returns the original file if the result isn't smaller or the browser can't
+ * compress it. Throws when the file can't be decoded: a damaged image must not replace a good cover.
  */
 export const shrinkCover = async (file: File): Promise<File> => {
+  if (typeof createImageBitmap === 'undefined') return file;
+  const bitmap = await createImageBitmap(file);
   try {
-    const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, COVER_MAX_WIDTH / bitmap.width);
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(bitmap.width * scale);

@@ -46,8 +46,15 @@ describe('shrinkCover', () => {
     expect(await shrinkCover(original)).toBe(original);
   });
 
-  it('keeps the original when the image cannot be decoded', async () => {
+  it('throws when the image cannot be decoded', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('bad image')));
+
+    await expect(shrinkCover(original)).rejects.toThrow('bad image');
+  });
+
+  it('keeps the original when the compression fails', async () => {
+    mockCanvas(300, 450, 100);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 
     expect(await shrinkCover(original)).toBe(original);
   });
