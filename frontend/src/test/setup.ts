@@ -15,7 +15,9 @@ window.matchMedia ??= (query: string) => ({
 });
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => {
+afterEach(async () => {
+  // Swiper handles a focused slide in the next frame and throws if it's unmounted by then.
+  await new Promise(requestAnimationFrame);
   cleanup();
   server.resetHandlers();
 });

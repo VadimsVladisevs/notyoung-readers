@@ -8,8 +8,12 @@ interface BooksContextType {
   currentBook: Book | null;
   finishedBooks: Book[];
   loading: boolean;
+  /** The books have loaded at least once; before that the empty lists mean nothing. */
+  loaded: boolean;
+  /** The last load failed; stays set until one succeeds. After a first success the books may be stale. */
   error: string | null;
-  refreshBooks: () => Promise<void>;
+  /** Resolves to the fresh books, or `null` when loading them failed. */
+  refreshBooks: () => Promise<Book[] | null>;
 }
 
 const BooksContext = createContext<BooksContextType | undefined>(undefined);
@@ -21,34 +25,34 @@ interface BooksProviderProps {
 export const BooksProvider: React.FC<BooksProviderProps> = ({ children }) => {
   const [allBooks, setAllBooks] = useState<Book[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchBooks = useCallback(async () => {
+  const refreshBooks = useCallback(async () => {
     try {
       setLoading(true);
-      setError(null);
       const books = await api.getBooks();
       const sortedBooks = books.sort((a, b) => (b.rating || 0) - (a.rating || 0));
       setAllBooks(sortedBooks);
+      setLoaded(true);
+      setError(null);
+      return sortedBooks;
     } catch (err) {
       setError('Failed to fetch books');
       console.error('Error fetching books:', err);
+      return null;
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchBooks();
-  }, [fetchBooks]);
+    refreshBooks();
+  }, [refreshBooks]);
 
   const newBooks = allBooks.filter(book => book.status === 'new');
   const currentBook = allBooks.find(book => book.status === 'progress') || null;
   const finishedBooks = allBooks.filter(book => book.status === 'finished');
-
-  const refreshBooks = useCallback(async () => {
-    await fetchBooks();
-  }, [fetchBooks]);
 
   const value: BooksContextType = {
     allBooks,
@@ -56,6 +60,7 @@ export const BooksProvider: React.FC<BooksProviderProps> = ({ children }) => {
     currentBook,
     finishedBooks,
     loading,
+    loaded,
     error,
     refreshBooks,
   };

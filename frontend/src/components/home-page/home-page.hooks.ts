@@ -5,6 +5,7 @@ import { Book, BookDto, CreateBookDto } from '../../types';
 import * as api from '../../services/api';
 import { CoverUploadError } from '../../utils/cover';
 import { shrinkCover } from '../../utils/shrink-cover';
+import { ApprovalOutcome } from '../approval-dialog';
 
 /** Uploads the cover of a saved book. A 401 stays an `ApiError`; any other failure becomes `CoverUploadError`. */
 const uploadCover = async (id: string, cover: File) => {
@@ -22,16 +23,18 @@ export const useHomePage = () => {
     currentBook,
     finishedBooks,
     loading,
+    loaded,
+    error,
     refreshBooks,
   } = useBooksContext();
   const { user, isAdmin, logout, sessionExpired } = useAuthContext();
 
   const [selectionDialogOpen, setSelectionDialogOpen] = useState(false);
   const [statisticsDialogOpen, setStatisticsDialogOpen] = useState(false);
-  // Stays true after the first open, so the lazy dialog isn't loaded before it's needed.
-  const [statisticsDialogMounted, setStatisticsDialogMounted] = useState(false);
   const [approvalDialogOpen, setApprovalDialogOpen] = useState(false);
   const [pendingNewBook, setPendingNewBook] = useState<Book | null>(null);
+  /** The current book when `pendingNewBook` was chosen: the one the approval rates. */
+  const [replacedBook, setReplacedBook] = useState<Book | null>(null);
   const [loginDialogOpen, setLoginDialogOpen] = useState(false);
   const [addBookDialogOpen, setAddBookDialogOpen] = useState(false);
   const [editingBook, setEditingBook] = useState<Book | null>(null);
@@ -57,16 +60,40 @@ export const useHomePage = () => {
   // Always goes through the approval dialog (the rating for the current book).
   const handleSelectBook = useCallback(async (book: Book) => {
     setPendingNewBook(book);
+    setReplacedBook(currentBook);
     setApprovalDialogOpen(true);
-  }, []);
+  }, [currentBook]);
 
   const handleCloseApprovalDialog = useCallback(() => {
     setApprovalDialogOpen(false);
     setPendingNewBook(null);
   }, []);
 
-  const handleApprovalConfirm = useCallback(async (rating: number | null) => {
-    if (!pendingNewBook) return;
+  const finishApproval = useCallback((): ApprovalOutcome => {
+    setApprovalDialogOpen(false);
+    setSelectionDialogOpen(false);
+    setPendingNewBook(null);
+    return 'done';
+  }, []);
+
+  // After a failed finish or start: the refreshed books show how far it got.
+  const settleApproval = useCallback((books: Book[] | null): ApprovalOutcome => {
+    if (!books) return 'unknown';
+    const inProgress = books.find((book) => book.status === 'progress');
+    const statusOf = (book: Book | null) => books.find((b) => b.id === book?.id)?.status;
+
+    if (statusOf(pendingNewBook) === 'progress') return finishApproval();
+    if (statusOf(pendingNewBook) === 'new') {
+      if (inProgress?.id === replacedBook?.id) return 'failed';
+      if (!inProgress && statusOf(replacedBook) === 'finished') return 'startFailed';
+    }
+    // The choice was made from outdated data: it has to be made again.
+    setSelectionDialogOpen(false);
+    return 'changed';
+  }, [pendingNewBook, replacedBook, finishApproval]);
+
+  const handleApprovalConfirm = useCallback(async (rating: number | null): Promise<ApprovalOutcome> => {
+    if (!pendingNewBook) return 'done';
 
     try {
       if (currentBook && rating !== null) {
@@ -76,23 +103,25 @@ export const useHomePage = () => {
     } catch (err) {
       if (err instanceof api.ApiError && err.status === 401) {
         sessionExpired();
+        await refreshBooks();
+        throw err;
       }
-      throw err;
-    } finally {
-      // Refresh even after a failure: finish may have worked when start didn't.
-      await refreshBooks();
+      return settleApproval(await refreshBooks());
     }
-    setApprovalDialogOpen(false);
-    setSelectionDialogOpen(false);
-    setPendingNewBook(null);
-  }, [currentBook, pendingNewBook, refreshBooks, sessionExpired]);
+    await refreshBooks();
+    return finishApproval();
+  }, [currentBook, pendingNewBook, refreshBooks, sessionExpired, settleApproval, finishApproval]);
+
+  const handleApprovalRecheck = useCallback(
+    async () => settleApproval(await refreshBooks()),
+    [refreshBooks, settleApproval]
+  );
 
   const handleGetRandomBook = useCallback(async () => {
     return await api.getRandomBook();
   }, []);
 
   const handleOpenStatistics = useCallback(() => {
-    setStatisticsDialogMounted(true);
     setStatisticsDialogOpen(true);
   }, []);
 
@@ -194,15 +223,19 @@ export const useHomePage = () => {
     currentBook,
     finishedBooks,
     loading,
+    loaded,
+    loadFailed: error !== null,
+    refreshBooks,
     username: user?.username ?? null,
-    canSelectBook: isAdmin,
+    isAdmin,
+    /** Not with missing or stale books: the approval would rate the wrong current book. */
+    canSelectBook: isAdmin && loaded && error === null,
     /** The pencils and «Добавить книгу» show: the admin turned edit mode on. */
     editing: isAdmin && editMode,
     editMode,
     handleToggleEditMode,
     selectionDialogOpen,
     statisticsDialogOpen,
-    statisticsDialogMounted,
     approvalDialogOpen,
     pendingNewBook,
     handleOpenSelectionDialog,
@@ -210,6 +243,7 @@ export const useHomePage = () => {
     handleSelectBook,
     handleCloseApprovalDialog,
     handleApprovalConfirm,
+    handleApprovalRecheck,
     handleGetRandomBook,
     handleOpenStatistics,
     handleCloseStatistics,

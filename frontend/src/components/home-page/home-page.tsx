@@ -1,5 +1,6 @@
-import React, { lazy, Suspense } from 'react';
-import { Box, Divider, CircularProgress, Backdrop } from '@mui/material';
+import React from 'react';
+import { Alert, Box, Button, Divider, CircularProgress, Backdrop } from '@mui/material';
+import { t } from '../../i18n';
 import MenuAppBar from '../menu-app-bar';
 import LibrarySwiper from '../library-swiper';
 import CurrentBook from '../current-book';
@@ -9,13 +10,11 @@ import ApprovalDialog from '../approval-dialog';
 import LoginDialog from '../login-dialog';
 import AddBookDialog from '../add-book-dialog';
 import EditBookDialog from '../edit-book-dialog';
+import StatisticsDialog from '../statistics-dialog';
 import Footer from '../footer';
 import BackToTop from '../back-to-top';
 import { useHomePage } from './home-page.hooks';
 import * as styles from './home-page.styles';
-
-// Chart.js is big and only the statistics dialog needs it: load it on the first open.
-const StatisticsDialog = lazy(() => import('../statistics-dialog'));
 
 const HomePage: React.FC = () => {
   const {
@@ -24,14 +23,17 @@ const HomePage: React.FC = () => {
     currentBook,
     finishedBooks,
     loading,
+    loaded,
+    loadFailed,
+    refreshBooks,
     username,
+    isAdmin,
     canSelectBook,
     editing,
     editMode,
     handleToggleEditMode,
     selectionDialogOpen,
     statisticsDialogOpen,
-    statisticsDialogMounted,
     approvalDialogOpen,
     pendingNewBook,
     handleOpenSelectionDialog,
@@ -39,6 +41,7 @@ const HomePage: React.FC = () => {
     handleSelectBook,
     handleCloseApprovalDialog,
     handleApprovalConfirm,
+    handleApprovalRecheck,
     handleGetRandomBook,
     handleOpenStatistics,
     handleCloseStatistics,
@@ -69,28 +72,46 @@ const HomePage: React.FC = () => {
       <MenuAppBar 
         onOpenBookSelection={canSelectBook ? handleOpenSelectionDialog : undefined}
         onOpenAddBook={editing ? handleOpenAddBookDialog : undefined}
-        onOpenStatistics={handleOpenStatistics}
+        onOpenStatistics={loaded ? handleOpenStatistics : undefined}
         username={username}
         editMode={editMode}
-        onToggleEditMode={canSelectBook ? handleToggleEditMode : undefined}
+        onToggleEditMode={isAdmin ? handleToggleEditMode : undefined}
         onLogin={handleOpenLoginDialog}
         onLogout={handleLogout}
       />
       
       <Box sx={styles.contentBoxStyles}>
-        <CurrentBook
-          book={currentBook}
-          onSelectClick={canSelectBook ? handleOpenSelectionDialog : undefined}
-          onEdit={editing ? handleOpenEditBook : undefined}
-        />
-        
-        <Divider sx={styles.dividerStyles} />
-        
-        <LibrarySwiper books={allBooks} onEdit={editing ? handleOpenEditBook : undefined} />
-        
-        <Divider sx={styles.dividerStyles} />
-        
-        <FinishedBooks books={finishedBooks} onEdit={editing ? handleOpenEditBook : undefined} />
+        {loadFailed && (
+          <Alert
+            severity={loaded ? 'warning' : 'error'}
+            sx={styles.loadAlertStyles}
+            action={
+              <Button color="inherit" size="small" onClick={refreshBooks} disabled={loading}>
+                {t('sections.load.retry')}
+              </Button>
+            }
+          >
+            {t(loaded ? 'sections.load.stale' : 'sections.load.failed')}
+          </Alert>
+        )}
+
+        {loaded && (
+          <>
+            <CurrentBook
+              book={currentBook}
+              onSelectClick={canSelectBook ? handleOpenSelectionDialog : undefined}
+              onEdit={editing ? handleOpenEditBook : undefined}
+            />
+
+            <Divider sx={styles.dividerStyles} />
+
+            <LibrarySwiper books={allBooks} onEdit={editing ? handleOpenEditBook : undefined} />
+
+            <Divider sx={styles.dividerStyles} />
+
+            <FinishedBooks books={finishedBooks} onEdit={editing ? handleOpenEditBook : undefined} />
+          </>
+        )}
       </Box>
 
       <Footer />
@@ -105,20 +126,17 @@ const HomePage: React.FC = () => {
         onGetRandomBook={handleGetRandomBook}
       />
 
-      {statisticsDialogMounted && (
-        <Suspense fallback={null}>
-          <StatisticsDialog
-            open={statisticsDialogOpen}
-            onClose={handleCloseStatistics}
-            books={allBooks}
-          />
-        </Suspense>
-      )}
+      <StatisticsDialog
+        open={statisticsDialogOpen}
+        onClose={handleCloseStatistics}
+        books={allBooks}
+      />
 
       <ApprovalDialog
         open={approvalDialogOpen}
         onClose={handleCloseApprovalDialog}
         onConfirm={handleApprovalConfirm}
+        onRecheck={handleApprovalRecheck}
         currentBook={currentBook}
         newBook={pendingNewBook}
       />

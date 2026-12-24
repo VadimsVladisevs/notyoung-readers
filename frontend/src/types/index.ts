@@ -44,7 +44,8 @@ export interface TagStatistics {
   tag: string;
   count: number;
   totalRating: number;
-  averageRating: number;
+  /** `null` when none of the books has a rating. */
+  averageRating: number | null;
   books: {
     author: string;
     title: string;

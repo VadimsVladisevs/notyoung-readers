@@ -1,10 +1,10 @@
 import React from 'react';
-import { Box, Typography, Container, IconButton, TextField, InputAdornment, Chip } from '@mui/material';
+import { Box, Typography, Container, IconButton, TextField, InputAdornment, Chip, Button, ButtonBase } from '@mui/material';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import SearchIcon from '@mui/icons-material/Search';
 import { Swiper, SwiperSlide } from 'swiper/react';
-import { FreeMode, Keyboard, Navigation } from 'swiper/modules';
+import { A11y, FreeMode, Keyboard, Navigation } from 'swiper/modules';
 import { Book } from '../../types';
 import { t } from '../../i18n';
 import { LIBRARY_SWIPER_CONSTANTS, LIBRARY_FILTERS } from './library-swiper.constants';
@@ -16,6 +16,7 @@ import 'swiper/css/free-mode';
 import 'swiper/css/navigation';
 import { coverSrc } from '../../utils/cover';
 import EditBookButton from '../edit-book-button';
+import BookDetailsDialog from '../book-details-dialog';
 
 export interface LibrarySwiperProps {
   books: Book[];
@@ -32,9 +33,56 @@ const statusLabel = (book: Book): string | null => {
     : t('sections.library.statusFinishedRating', { rating: book.rating });
 };
 
+interface BookCardProps {
+  book: Book;
+  onOpen: (book: Book, button: HTMLElement) => void;
+  onEdit?: (book: Book) => void;
+}
+
+const BookCard: React.FC<BookCardProps> = ({ book, onOpen, onEdit }) => {
+  const label = statusLabel(book);
+  return (
+    <Box sx={styles.cardStyles}>
+      <ButtonBase
+        aria-label={label ? `${book.title}, ${label}` : book.title}
+        aria-haspopup="dialog"
+        onClick={(e) => onOpen(book, e.currentTarget)}
+        sx={styles.openButtonStyles}
+      >
+        <Box component="span" sx={styles.coverContainerStyles}>
+          <Box
+            component="img"
+            src={coverSrc(book)}
+            alt={book.title}
+            loading="lazy"
+            sx={styles.coverStyles}
+          />
+          {label && (
+            <Chip
+              component="span"
+              size="small"
+              label={label}
+              sx={book.status === 'progress' ? styles.progressChipStyles : styles.finishedChipStyles}
+            />
+          )}
+        </Box>
+        <Typography variant="subtitle2" component="span" sx={styles.titleTextStyles}>
+          {book.title}
+        </Typography>
+      </ButtonBase>
+      <Typography variant="caption" color="text.secondary" sx={styles.authorTextStyles}>
+        {book.author}
+      </Typography>
+      {onEdit && <EditBookButton book={book} onEdit={onEdit} sx={styles.editButtonStyles} />}
+    </Box>
+  );
+};
+
 const LibrarySwiper: React.FC<LibrarySwiperProps> = ({ books, onEdit }) => {
-  const { query, setQuery, filter, setFilter, filteredBooks } = useLibrarySwiper(books);
-  const loop = filteredBooks.length > LIBRARY_SWIPER_CONSTANTS.MIN_SLIDES_FOR_LOOP;
+  const {
+    query, setQuery, filter, setFilter, filteredBooks, canShowAll, grid, toggleShowAll, resetFilters, countRef,
+    openBook, handleOpenBook, handleCloseBook, setSwiper,
+  } = useLibrarySwiper(books);
 
   return (
     <Box id={LIBRARY_SWIPER_CONSTANTS.SECTION_ID} sx={styles.containerStyles}>
@@ -49,10 +97,11 @@ const LibrarySwiper: React.FC<LibrarySwiperProps> = ({ books, onEdit }) => {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('sections.library.searchLabel')}
+            label={t('sections.library.searchLabel')}
+            placeholder={t('sections.library.searchHint')}
             sx={styles.searchFieldStyles}
             slotProps={{
-              htmlInput: { 'aria-label': t('sections.library.searchLabel') },
+              inputLabel: { shrink: true },
               input: {
                 startAdornment: (
                   <InputAdornment position="start">
@@ -77,10 +126,35 @@ const LibrarySwiper: React.FC<LibrarySwiperProps> = ({ books, onEdit }) => {
           </Box>
         </Box>
 
-        {filteredBooks.length === 0 ? (
-          <Typography color="text.secondary" sx={styles.notFoundStyles}>
-            {t('sections.library.notFound')}
+        <Box sx={styles.resultsBarStyles}>
+          <Typography ref={countRef} role="status" tabIndex={-1} variant="body2" color="text.secondary">
+            {t('sections.library.found', { count: filteredBooks.length })}
           </Typography>
+          {canShowAll && (
+            <Button size="small" aria-expanded={grid} onClick={toggleShowAll} sx={styles.textButtonStyles}>
+              {t(grid ? 'sections.library.showCarousel' : 'sections.library.showAll')}
+            </Button>
+          )}
+        </Box>
+
+        {filteredBooks.length === 0 ? (
+          <Box sx={styles.notFoundStyles}>
+            <Typography color="text.secondary">{t('sections.library.notFound')}</Typography>
+            {/* An empty library has nothing to reset. */}
+            {books.length > 0 && (
+              <Button onClick={resetFilters} sx={styles.textButtonStyles}>
+                {t('sections.library.reset')}
+              </Button>
+            )}
+          </Box>
+        ) : grid ? (
+          <Box component="ul" sx={styles.gridStyles}>
+            {filteredBooks.map((book) => (
+              <li key={book.id}>
+                <BookCard book={book} onOpen={handleOpenBook} onEdit={onEdit} />
+              </li>
+            ))}
+          </Box>
         ) : (
           <Box sx={styles.swiperContainerStyles}>
             <IconButton
@@ -91,56 +165,36 @@ const LibrarySwiper: React.FC<LibrarySwiperProps> = ({ books, onEdit }) => {
               <ChevronLeftIcon fontSize="large" />
             </IconButton>
             <Swiper
-              // A new filter starts from the first book, and loop on/off needs a fresh swiper.
-              key={`${filter}|${query}|${loop}`}
-              modules={[FreeMode, Keyboard, Navigation]}
+              // A new filter starts from the first book.
+              key={`${filter}|${query}`}
+              modules={[A11y, FreeMode, Keyboard, Navigation]}
+              onSwiper={setSwiper}
               slidesPerView="auto"
               spaceBetween={LIBRARY_SWIPER_CONSTANTS.SPACE_BETWEEN.MOBILE}
               breakpoints={{
                 [LIBRARY_SWIPER_CONSTANTS.DESKTOP_FROM]: { spaceBetween: LIBRARY_SWIPER_CONSTANTS.SPACE_BETWEEN.DESKTOP },
               }}
               freeMode={{ enabled: true, sticky: false }}
-              keyboard={{ enabled: true }}
+              // Page Up / Down keep scrolling the page or the open dialog.
+              keyboard={{ enabled: true, pageUpDown: false }}
+              // Brings a focused card into view. With the slides' visibility tracked, a visible one doesn't jump.
+              watchSlidesProgress
+              a11y={{
+                prevSlideMessage: t('sections.library.prev'),
+                nextSlideMessage: t('sections.library.next'),
+                wrapperLiveRegion: false,
+              }}
               navigation={{
                 prevEl: `.${LIBRARY_SWIPER_CONSTANTS.PREV_CLASS}`,
                 nextEl: `.${LIBRARY_SWIPER_CONSTANTS.NEXT_CLASS}`,
               }}
-              // Loop needs more slides than fit on screen, or it jumps.
-              loop={loop}
               style={styles.swiperStyles}
             >
-              {filteredBooks.map((book) => {
-                const label = statusLabel(book);
-                return (
-                  <SwiperSlide key={book.id}>
-                    <Box sx={styles.cardStyles}>
-                      <Box sx={styles.coverContainerStyles}>
-                        <Box
-                          component="img"
-                          src={coverSrc(book)}
-                          alt={book.title}
-                          loading="lazy"
-                          sx={styles.coverStyles}
-                        />
-                        {label && (
-                          <Chip
-                            size="small"
-                            label={label}
-                            sx={book.status === 'progress' ? styles.progressChipStyles : styles.finishedChipStyles}
-                          />
-                        )}
-                        {onEdit && <EditBookButton book={book} onEdit={onEdit} sx={styles.editButtonStyles} />}
-                      </Box>
-                      <Typography variant="subtitle2" sx={styles.titleTextStyles}>
-                        {book.title}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary" sx={styles.authorTextStyles}>
-                        {book.author}
-                      </Typography>
-                    </Box>
-                  </SwiperSlide>
-                );
-              })}
+              {filteredBooks.map((book) => (
+                <SwiperSlide key={book.id}>
+                  <BookCard book={book} onOpen={handleOpenBook} onEdit={onEdit} />
+                </SwiperSlide>
+              ))}
             </Swiper>
             <IconButton
               className={LIBRARY_SWIPER_CONSTANTS.NEXT_CLASS}
@@ -152,6 +206,8 @@ const LibrarySwiper: React.FC<LibrarySwiperProps> = ({ books, onEdit }) => {
           </Box>
         )}
       </Container>
+
+      <BookDetailsDialog book={openBook} onClose={handleCloseBook} />
     </Box>
   );
 };

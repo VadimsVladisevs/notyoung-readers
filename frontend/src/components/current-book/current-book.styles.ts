@@ -2,32 +2,43 @@ import { SxProps, Theme } from '@mui/material';
 import { CURRENT_BOOK_CONSTANTS } from './current-book.constants';
 
 export const containerStyles: SxProps<Theme> = {
-  py: 4,
+  py: { xs: 2, md: 4 },
   // Anchor scroll lands the heading below the fixed navbar (up to 93px tall on desktop).
   scrollMarginTop: '48px',
 };
 
-export const titleStyles: SxProps<Theme> = {
-  textAlign: 'center',
+export const labelStyles: SxProps<Theme> = {
+  color: 'text.secondary',
   fontWeight: 700,
-  fontSize: { xs: '2rem', sm: '2.5rem', md: '4rem' },
-  my: { xs: 2, md: 4 },
+  lineHeight: 1.5,
 };
 
+/** Phones: a thumbnail beside the title, the description below both. Desktop: the text left, the cover right. */
 export const contentBoxStyles: SxProps<Theme> = {
-  display: 'flex',
-  flexDirection: { xs: 'column', md: 'row' },
-  alignItems: { xs: 'center', md: 'flex-start' },
+  display: 'grid',
+  gridTemplateColumns: { xs: 'auto minmax(0, 1fr)', md: 'minmax(0, 70ch) auto' },
+  gridTemplateRows: { md: 'auto 1fr' },
+  gridTemplateAreas: {
+    xs: '"cover heading" "text text"',
+    md: '"heading cover" "text cover"',
+  },
   justifyContent: 'center',
-  gap: 4,
+  columnGap: { xs: 2, md: 6 },
+  rowGap: 2,
 };
 
-export const imageContainerStyles: SxProps<Theme> = {
-  width: CURRENT_BOOK_CONSTANTS.IMAGE_WIDTH,
-  aspectRatio: '2 / 3',
-  overflow: 'hidden',
-  flexShrink: 0,
+export const headingContainerStyles: SxProps<Theme> = {
+  gridArea: 'heading',
+  minWidth: 0,
 };
+
+export const imageContainerStyles = (hasCover: boolean): SxProps<Theme> => ({
+  gridArea: 'cover',
+  width: hasCover ? CURRENT_BOOK_CONSTANTS.IMAGE_WIDTH : CURRENT_BOOK_CONSTANTS.PLACEHOLDER_WIDTH,
+  aspectRatio: '2 / 3',
+  alignSelf: 'start',
+  overflow: 'hidden',
+});
 
 export const imageStyles: SxProps<Theme> = {
   width: '100%',
@@ -36,18 +47,22 @@ export const imageStyles: SxProps<Theme> = {
 };
 
 export const textContainerStyles: SxProps<Theme> = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 2,
-  textAlign: 'left',
-  flex: 1,
+  gridArea: 'text',
+  minWidth: 0,
 };
 
 export const bookTitleStyles: SxProps<Theme> = {
-  fontSize: { xs: '1.5rem', md: '2.125rem' },
-  fontWeight: 300,
-  lineHeight: 1,
-  letterSpacing: '-0.05rem',
+  m: 0,
+  fontSize: { xs: '1.625rem', sm: '2.25rem', md: '3rem' },
+  fontWeight: 700,
+  lineHeight: 1.2,
+  overflowWrap: 'anywhere',
+  hyphens: 'auto',
+};
+
+export const authorStyles: SxProps<Theme> = {
+  mt: 1,
+  fontSize: { xs: '1rem', md: '1.25rem' },
 };
 
 export const bookDescriptionStyles: SxProps<Theme> = {
@@ -55,9 +70,9 @@ export const bookDescriptionStyles: SxProps<Theme> = {
   lineHeight: { xs: 1.7, md: '2rem' },
 };
 
-
 export const placeholderTitleStyles: SxProps<Theme> = {
-  mt: 2,
+  m: 0,
+  fontSize: { xs: '1.5rem', md: '2.125rem' },
 };
 
 export const selectButtonStyles: SxProps<Theme> = {

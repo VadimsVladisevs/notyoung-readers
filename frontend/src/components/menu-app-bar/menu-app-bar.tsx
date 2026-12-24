@@ -33,7 +33,8 @@ export interface MenuAppBarProps {
   onOpenBookSelection?: () => void;
   /** Omitted when the user may not add books: the menu item is hidden. */
   onOpenAddBook?: () => void;
-  onOpenStatistics: () => void;
+  /** Omitted until the books have loaded: the menu item is hidden. */
+  onOpenStatistics?: () => void;
   /** `null` = logged out. */
   username: string | null;
   editMode: boolean;
@@ -100,11 +101,13 @@ const MenuAppBar: React.FC<MenuAppBarProps> = ({
             </ListItemButton>
           </ListItem>
         )}
-        <ListItem disablePadding>
-          <ListItemButton sx={styles.listItemButtonStyles} onClick={onOpenStatistics}>
-            <ListItemText primary={t('nav.statistics')} />
-          </ListItemButton>
-        </ListItem>
+        {onOpenStatistics && (
+          <ListItem disablePadding>
+            <ListItemButton sx={styles.listItemButtonStyles} onClick={onOpenStatistics}>
+              <ListItemText primary={t('nav.statistics')} />
+            </ListItemButton>
+          </ListItem>
+        )}
       </List>
     </Box>
   );
@@ -172,12 +175,14 @@ const MenuAppBar: React.FC<MenuAppBarProps> = ({
                   {t('nav.addBook')}
                 </Button>
               )}
-              <Button
-                onClick={onOpenStatistics}
-                sx={styles.statisticsButtonStyles}
-              >
-                {t('nav.statistics')}
-              </Button>
+              {onOpenStatistics && (
+                <Button
+                  onClick={onOpenStatistics}
+                  sx={styles.statisticsButtonStyles}
+                >
+                  {t('nav.statistics')}
+                </Button>
+              )}
               <IconButton
                 color="inherit"
                 onClick={() => openExternalLink(MENU_APP_BAR_CONSTANTS.SOCIAL_LINKS.DISCORD)}

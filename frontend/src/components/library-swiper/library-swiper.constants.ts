@@ -7,7 +7,8 @@ export const LIBRARY_SWIPER_CONSTANTS = {
   SPACE_BETWEEN: { MOBILE: 16, DESKTOP: 24 },
   /** MUI `md`, in px: wider gaps and the arrows from here up. */
   DESKTOP_FROM: 900,
-  MIN_SLIDES_FOR_LOOP: 8,
+  /** With more books than this, «Показать все» offers a grid instead of the carousel. */
+  SHOW_ALL_FROM: 8,
 } as const;
 
 /** The status chips above the swiper, in order. */

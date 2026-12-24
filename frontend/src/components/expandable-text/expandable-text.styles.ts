@@ -1,6 +1,9 @@
 import { SxProps, Theme } from '@mui/material';
 
-export const clampStyles = (lines: number): SxProps<Theme> => ({
+/** One number, or one per breakpoint. */
+export type ExpandableTextLines = number | { xs: number; md: number };
+
+export const clampStyles = (lines: ExpandableTextLines): SxProps<Theme> => ({
   display: '-webkit-box',
   WebkitLineClamp: lines,
   WebkitBoxOrient: 'vertical',
