@@ -14,32 +14,45 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import { Book } from '../../types';
 import { t } from '../../i18n';
-import { useApprovalDialog } from './approval-dialog.hooks';
+import { ApprovalOutcome, useApprovalDialog } from './approval-dialog.hooks';
 import * as styles from './approval-dialog.styles';
 
 export interface ApprovalDialogProps {
   open: boolean;
   onClose: () => void;
-  onConfirm: (rating: number | null) => Promise<void>;
+  /** Finishes the current book and starts the new one; throws `ApiError` 401 when the session is gone. */
+  onConfirm: (rating: number | null) => Promise<ApprovalOutcome>;
+  /** Reloads the books after an `unknown` outcome; writes nothing. */
+  onRecheck: () => Promise<ApprovalOutcome>;
   currentBook: Book | null;
   newBook: Book | null;
 }
+
+const CONFIRM_LABELS = {
+  done: 'dialogs.approval.confirmButton',
+  failed: 'dialogs.approval.confirmButton',
+  startFailed: 'dialogs.approval.startButton',
+  unknown: 'dialogs.approval.recheckButton',
+};
 
 const ApprovalDialog: React.FC<ApprovalDialogProps> = ({
   open,
   onClose,
   onConfirm,
+  onRecheck,
   currentBook,
   newBook,
 }) => {
   const {
     rating,
     error,
+    outcome,
     loading,
     handleRatingChange,
     handleConfirm,
+    handleRecheck,
     resetForm,
-  } = useApprovalDialog(open, currentBook !== null, onConfirm);
+  } = useApprovalDialog(open, currentBook !== null, onConfirm, onRecheck);
 
   const handleClose = () => {
     resetForm();
@@ -58,7 +71,13 @@ const ApprovalDialog: React.FC<ApprovalDialogProps> = ({
       </DialogTitle>
       <DialogContent>
         <Box sx={styles.contentContainerStyles}>
-          {currentBook && (
+          {outcome !== 'changed' && (
+            <Typography variant="body1">
+              {t('dialogs.approval.newBookLabel')} <strong>{newBook.title}. {newBook.author}</strong>
+            </Typography>
+          )}
+
+          {currentBook && outcome !== 'unknown' && outcome !== 'changed' && (
             <Box>
               <Typography variant="body1" sx={styles.ratingLabelStyles}>
                 {t('dialogs.approval.ratingLabel')}{' '}
@@ -74,7 +93,12 @@ const ApprovalDialog: React.FC<ApprovalDialogProps> = ({
           )}
           
           {error && (
-            <Alert severity="error">{error}</Alert>
+            <Alert severity="error">
+              {error}
+              {outcome === 'changed' && currentBook && (
+                <> {t('dialogs.approval.currentNow')} <strong>{currentBook.title}. {currentBook.author}</strong></>
+              )}
+            </Alert>
           )}
         </Box>
       </DialogContent>
@@ -82,15 +106,17 @@ const ApprovalDialog: React.FC<ApprovalDialogProps> = ({
         <Button onClick={handleClose} color="inherit" sx={styles.cancelButtonStyles}>
           {t('dialogs.approval.cancelButton')}
         </Button>
-        <Button
-          onClick={handleConfirm}
-          variant="contained"
-          color="success"
-          disabled={loading}
-          sx={styles.confirmButtonStyles}
-        >
-          {t('dialogs.approval.confirmButton')}
-        </Button>
+        {outcome !== 'changed' && (
+          <Button
+            onClick={outcome === 'unknown' ? handleRecheck : handleConfirm}
+            variant="contained"
+            color="success"
+            disabled={loading}
+            sx={styles.confirmButtonStyles}
+          >
+            {t(CONFIRM_LABELS[outcome ?? 'failed'])}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -6,24 +6,21 @@ import {
   DialogActions,
   Button,
   Box,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  Typography,
 } from '@mui/material';
-import { Bar } from 'react-chartjs-2';
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  Title,
-  Tooltip,
-  Legend,
-} from 'chart.js';
 import { Book } from '../../types';
 import { t } from '../../i18n';
 import { useFullScreenDialog } from '../../utils/use-full-screen-dialog';
-import { useStatisticsDialog } from './statistics-dialog.hooks';
+import { tagLabel, useStatisticsDialog } from './statistics-dialog.hooks';
 import * as styles from './statistics-dialog.styles';
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
+// Loads on the first open; the dialog and the table don't wait for it.
+const StatisticsChart = lazy(() => import('./statistics-chart'));
 
 export interface StatisticsDialogProps {
   open: boolean;
@@ -37,7 +34,7 @@ const StatisticsDialog: React.FC<StatisticsDialogProps> = ({
   books,
 }) => {
   const fullScreen = useFullScreenDialog();
-  const { chartData, chartOptions, toggleMode, modeButtonText } = useStatisticsDialog(books);
+  const { sortedStatistics, chartData, chartOptions, toggleMode, modeButtonText } = useStatisticsDialog(books);
 
   return (
     <Dialog fullScreen={fullScreen} open={open} onClose={onClose} maxWidth="lg" fullWidth>
@@ -46,16 +43,43 @@ const StatisticsDialog: React.FC<StatisticsDialogProps> = ({
           {modeButtonText}
         </Button>
         <Box sx={styles.titleTextStyles}>{t('dialogs.statistics.title')}</Box>
-        <Button onClick={onClose} sx={styles.closeButtonStyles}>
+        <Button onClick={onClose} aria-label={t('dialogs.statistics.closeButton')} sx={styles.closeButtonStyles}>
           ✕
         </Button>
       </DialogTitle>
       <DialogContent sx={styles.dialogContentStyles}>
         {chartData && chartOptions && (
           <Box sx={styles.chartContainerStyles}>
-            <Bar data={chartData} options={chartOptions} />
+            <Suspense
+              fallback={<Typography role="status" sx={styles.loadingStyles}>{t('dialogs.statistics.loading')}</Typography>}
+            >
+              <StatisticsChart data={chartData} options={chartOptions} />
+            </Suspense>
           </Box>
         )}
+        <Typography variant="body2" color="text.secondary" sx={styles.explanationStyles}>
+          {t('dialogs.statistics.explanation')}
+        </Typography>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>{t('dialogs.addBook.tagLabel')}</TableCell>
+              <TableCell align="right">{t('dialogs.statistics.modeCount')}</TableCell>
+              <TableCell align="right">{t('dialogs.statistics.averageRating')}</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {sortedStatistics.map(({ tag, count, averageRating }) => (
+              <TableRow key={tag}>
+                <TableCell component="th" scope="row">{tagLabel(tag)}</TableCell>
+                <TableCell align="right">{count}</TableCell>
+                <TableCell align="right">
+                  {averageRating === null ? t('dialogs.statistics.noRatings') : averageRating.toFixed(2)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </DialogContent>
       <DialogActions sx={styles.dialogActionsStyles}>
         <Button onClick={onClose} sx={styles.closeTextButtonStyles}>

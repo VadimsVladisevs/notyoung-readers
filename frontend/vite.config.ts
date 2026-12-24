@@ -16,5 +16,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // The full App flows take 4-5 s each on a busy machine.
+    testTimeout: 15000,
   },
 });

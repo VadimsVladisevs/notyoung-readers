@@ -12,6 +12,18 @@ export const contentBoxStyles: SxProps<Theme> = {
   pt: { xs: 8, md: 10 },
 };
 
+/** Stays in view below the fixed navbar: a refresh can fail while the reader is far down the page. */
+export const loadAlertStyles: SxProps<Theme> = {
+  position: 'sticky',
+  top: { xs: 64, md: 96 },
+  zIndex: (theme) => theme.zIndex.appBar - 1,
+  mx: 'auto',
+  mt: 2,
+  width: 'calc(100% - 32px)',
+  maxWidth: 720,
+  boxShadow: 2,
+};
+
 export const dividerStyles: SxProps<Theme> = {
   my: { xs: '1.5rem', md: '2rem' },
   mx: 'auto',

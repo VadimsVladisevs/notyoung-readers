@@ -137,7 +137,7 @@ describe('App', () => {
   it('shows the current book first, then the library, then the finished books', async () => {
     await renderApp({ loggedIn: false });
 
-    expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Выбранная книжка']);
+    expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual([current.title]);
     const sections = screen.getAllByRole('heading', { level: 2 })
       .map((h) => h.textContent)
       .filter((text) => ['Библиотека клуба', 'Прочитанные книжки'].includes(text ?? ''));
@@ -262,6 +262,75 @@ describe('App', () => {
       await logIn(user);
 
       expect(await screen.findByRole('button', { name: 'Выбрать книгу' })).toBeInTheDocument();
+    });
+  });
+
+  describe('loading the books', () => {
+    const failBooks = () => server.use(http.get('/api/books', () => HttpResponse.json({ status: 500 }, { status: 500 })));
+    const serveBooks = (books: Book[]) => server.use(http.get('/api/books', () => HttpResponse.json(books)));
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('says the first load failed instead of showing empty sections, and retries', async () => {
+      mockAuth(true);
+      failBooks();
+      const user = userEvent.setup();
+      render(<App />);
+
+      expect(await screen.findByText('Не удалось загрузить книги')).toBeInTheDocument();
+      await screen.findByRole('button', { name: `Аккаунт ${ADMIN.username}` });
+      expect(screen.queryByText('Книга ещё не выбрана')).not.toBeInTheDocument();
+      expect(screen.queryByText('Ничего не найдено')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Выбор книги' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Статистика' })).not.toBeInTheDocument();
+
+      serveBooks(allBooks);
+      await user.click(screen.getByRole('button', { name: 'Повторить' }));
+
+      expect(await screen.findByRole('heading', { level: 1, name: current.title })).toBeInTheDocument();
+      expect(screen.queryByText('Не удалось загрузить книги')).not.toBeInTheDocument();
+    });
+
+    it('shows an empty library without an error', async () => {
+      mockAuth(false);
+      serveBooks([]);
+      render(<App />);
+
+      expect(await screen.findByText('Книга ещё не выбрана')).toBeInTheDocument();
+      expect(screen.getByText('Ничего не найдено')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Сбросить фильтры' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the old books, marked stale, when the refresh after a save fails; the retry only reads', async () => {
+      let deletes = 0;
+      server.use(http.delete('/api/books/:id', () => {
+        deletes += 1;
+        failBooks();
+        return new HttpResponse(null, { status: 200 });
+      }));
+      const user = await renderApp();
+      await toggleEditMode(user);
+      await user.click(screen.getByRole('button', { name: `Изменить «${newAnna.title}»` }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Да, удалить' }));
+
+      expect(await screen.findByText(/Данные могут быть устаревшими/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: new RegExp(current.title), hidden: true })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      // Choosing from stale books could rate the wrong one.
+      expect(screen.queryByRole('button', { name: 'Выбор книги' })).not.toBeInTheDocument();
+
+      serveBooks(allBooks.filter((b) => b.id !== newAnna.id));
+      await user.click(screen.getByRole('button', { name: 'Повторить' }));
+
+      await waitFor(() => expect(screen.queryByText(/Данные могут быть устаревшими/)).not.toBeInTheDocument());
+      expect(screen.queryByRole('img', { name: newAnna.title })).not.toBeInTheDocument();
+      expect(deletes).toBe(1);
     });
   });
 
@@ -394,6 +463,83 @@ describe('App', () => {
       await user.click(within(approval).getByRole('button', { name: 'Подтвердить' }));
 
       expect(await within(approval).findByText('Не удалось сохранить. Попробуйте ещё раз.')).toBeInTheDocument();
+    });
+
+    describe('when the start fails after the finish', () => {
+      const finished = { ...current, status: 'finished' as const, rating: 9 };
+      const after = (...changed: Book[]) => allBooks.map((b) => changed.find((c) => c.id === b.id) ?? b);
+
+      /** Fails the first start; `books` is what the refresh returns from then on (`null` = it fails). */
+      const failStart = (books: Book[] | null) => {
+        const calls = mockWrites();
+        server.use(http.patch('/api/books/:id/start', () => {
+          serve(books);
+          return HttpResponse.json({ status: 500 }, { status: 500 });
+        }, { once: true }));
+        return calls;
+      };
+      const serve = (books: Book[] | null) => server.use(http.get('/api/books', () =>
+        books ? HttpResponse.json(books) : HttpResponse.json({ status: 500 }, { status: 500 })));
+
+      const confirmRating = async () => {
+        const { user, approval } = await openApprovalDialog();
+        await user.type(within(approval).getByRole('textbox'), '9');
+        await user.click(within(approval).getByRole('button', { name: 'Подтвердить' }));
+        return { user, approval };
+      };
+      const starts = [`/api/books/${current.id}/finish`, `/api/books/${newBoris.id}/start`];
+
+      beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+      });
+      afterEach(() => vi.restoreAllMocks());
+
+      it('says the rating is saved and sends only the start again', async () => {
+        const calls = failStart(after(finished));
+        const { user, approval } = await confirmRating();
+
+        expect(await within(approval).findByText('Оценка сохранена. Не удалось начать следующую книгу')).toBeInTheDocument();
+        expect(within(approval).getByText(new RegExp(newBoris.title))).toBeInTheDocument();
+        expect(within(approval).queryByRole('textbox')).not.toBeInTheDocument();
+        await user.click(within(approval).getByRole('button', { name: 'Начать чтение' }));
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(calls.map((c) => c.path)).toEqual(starts);
+      });
+
+      it('offers no write until the books are reloaded when the refresh fails too', async () => {
+        const calls = failStart(null);
+        const { user, approval } = await confirmRating();
+
+        const recheck = await within(approval).findByRole('button', { name: 'Обновить данные' });
+        expect(within(approval).queryByRole('button', { name: 'Подтвердить' })).not.toBeInTheDocument();
+        serve(after(finished));
+        await user.click(recheck);
+
+        await user.click(await within(approval).findByRole('button', { name: 'Начать чтение' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(calls.map((c) => c.path)).toEqual(starts);
+      });
+
+      it('shows the other book that became current and asks for a new choice', async () => {
+        const calls = failStart(after(finished, { ...newAnna, status: 'progress' }));
+        const { user, approval } = await confirmRating();
+
+        expect(await within(approval).findByText(/Список книг изменился/)).toHaveTextContent(newAnna.title);
+        expect(within(approval).queryByRole('button', { name: /Подтвердить|Начать|Обновить/ })).not.toBeInTheDocument();
+        await user.click(within(approval).getByRole('button', { name: 'Отмена' }));
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(calls).toHaveLength(1);
+      });
+
+      it('closes when the start went through after all', async () => {
+        failStart(after(finished, { ...newBoris, status: 'progress' }));
+        await confirmRating();
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(newBoris.title);
+      });
     });
   });
 
@@ -753,7 +899,7 @@ describe('App', () => {
 
     it('finds books by title, author or member, ignoring case and ё', async () => {
       const user = await renderApp({ loggedIn: false });
-      const search = screen.getByRole('searchbox', { name: 'Поиск по названию, автору или участнику' });
+      const search = screen.getByRole('searchbox', { name: 'Поиск' });
 
       await user.type(search, 'ГОГОЛЬ');
       expect(covers()).toEqual([finishedLow.title]);
@@ -776,6 +922,71 @@ describe('App', () => {
 
       await user.click(library().getByRole('button', { name: 'Все' }));
       expect(covers()).toEqual([finishedLow.title]);
+    });
+
+    it('counts the matches and resets both filters', async () => {
+      const user = await renderApp({ loggedIn: false });
+      const status = () => library().getByRole('status');
+      expect(status()).toHaveTextContent('Найдено: 5');
+
+      await user.click(library().getByRole('button', { name: 'Читаем' }));
+      expect(status()).toHaveTextContent('Найдено: 1');
+      await user.type(screen.getByRole('searchbox'), 'гоголь');
+      expect(status()).toHaveTextContent('Найдено: 0');
+
+      await user.click(library().getByRole('button', { name: 'Сбросить фильтры' }));
+
+      expect(status()).toHaveTextContent('Найдено: 5');
+      expect(status()).toHaveFocus();
+      expect(screen.getByRole('searchbox')).toHaveValue('');
+      expect(library().getByRole('button', { name: 'Все' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('offers the grid only for more than eight matches', async () => {
+      const many = Array.from({ length: 9 }, (_, i): Book => ({ ...newAnna, id: `m${i}`, title: `Том ${i + 1}` }));
+      server.use(http.get('/api/books', () => HttpResponse.json([...many, finishedHigh])));
+      const user = await renderApp({ loggedIn: false });
+
+      await user.type(screen.getByRole('searchbox'), 'том');
+      await user.click(library().getByRole('button', { name: 'Показать все' }));
+      expect(library().getAllByRole('listitem')).toHaveLength(9);
+      await user.click(library().getByRole('button', { name: 'Свернуть' }));
+      expect(library().queryByRole('listitem')).not.toBeInTheDocument();
+
+      await user.clear(screen.getByRole('searchbox'));
+      await user.type(screen.getByRole('searchbox'), 'том 1');
+      expect(library().queryByRole('button', { name: 'Показать все' })).not.toBeInTheDocument();
+    });
+
+    it('opens a found book with Enter, shows its details and returns to it on Escape', async () => {
+      const user = await renderApp({ loggedIn: false });
+      await user.type(screen.getByRole('searchbox'), 'борис');
+      await user.click(library().getByRole('button', { name: 'В списке' }));
+      const card = library().getByRole('button', { name: newBoris.title });
+
+      card.focus();
+      await user.keyboard('{Enter}');
+
+      const dialog = await screen.findByRole('dialog', { name: newBoris.title });
+      for (const text of [newBoris.author, 'борис', 'В списке', newBoris.wiki]) {
+        expect(within(dialog).getByText(text)).toBeInTheDocument();
+      }
+      expect(within(dialog).queryByText('Оценка')).not.toBeInTheDocument();
+
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(card).toHaveFocus();
+      expect(screen.getByRole('searchbox')).toHaveValue('борис');
+      expect(covers()).toEqual([newBoris.title]);
+    });
+
+    it('shows the rating in the details of a finished book', async () => {
+      const user = await renderApp({ loggedIn: false });
+
+      await user.click(library().getByRole('button', { name: `${finishedLow.title}, Прочитана · 7.5` }));
+
+      const dialog = await screen.findByRole('dialog', { name: finishedLow.title });
+      expect(within(dialog).getByText('Оценка').nextElementSibling).toHaveTextContent('7.5');
     });
 
     it('labels the current and the finished books on their covers', async () => {
@@ -863,6 +1074,6 @@ describe('App', () => {
     await user.click(screen.getAllByRole('button', { name: 'Статистика' })[0]);
 
     expect(await screen.findByRole('dialog', { name: /Статистика/ })).toBeInTheDocument();
-    expect(screen.getByTestId('chart')).toBeInTheDocument();
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
   });
 });

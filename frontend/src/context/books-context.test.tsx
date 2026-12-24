@@ -12,6 +12,7 @@ describe('BooksProvider', () => {
     expect(result.current.newBooks).toHaveLength(2);
     expect(result.current.currentBook).toEqual(current);
     expect(result.current.finishedBooks).toEqual([finishedHigh, finishedLow]);
+    expect(result.current.loaded).toBe(true);
     expect(result.current.error).toBeNull();
   });
 });

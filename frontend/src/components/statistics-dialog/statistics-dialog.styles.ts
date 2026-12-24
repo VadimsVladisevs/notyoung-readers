@@ -29,6 +29,18 @@ export const chartContainerStyles: SxProps<Theme> = {
   minHeight: 300,
 };
 
+export const loadingStyles: SxProps<Theme> = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  height: '100%',
+};
+
+export const explanationStyles: SxProps<Theme> = {
+  mt: 2,
+  mb: 1,
+};
+
 export const dialogActionsStyles: SxProps<Theme> = {
   justifyContent: 'flex-end',
   px: 2,

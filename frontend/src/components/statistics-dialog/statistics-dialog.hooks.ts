@@ -7,6 +7,8 @@ import {
   generateColors 
 } from './statistics-dialog.constants';
 
+export const tagLabel = (tag: string) => tag.charAt(0).toUpperCase() + tag.slice(1);
+
 export const useStatisticsDialog = (books: Book[]) => {
   const [mode, setMode] = useState<StatisticsMode>('count');
 
@@ -21,7 +23,7 @@ export const useStatisticsDialog = (books: Book[]) => {
           tag,
           count: 0,
           totalRating: 0,
-          averageRating: 0,
+          averageRating: null,
           books: [],
         };
       }
@@ -43,7 +45,7 @@ export const useStatisticsDialog = (books: Book[]) => {
       const booksWithRating = tagInfo.books.filter((b) => b.rating != null).length;
       tagInfo.averageRating = booksWithRating > 0 
         ? tagInfo.totalRating / booksWithRating 
-        : 0;
+        : null;
       return tagInfo;
     });
   }, [books]);
@@ -52,38 +54,43 @@ export const useStatisticsDialog = (books: Book[]) => {
     if (mode === 'count') {
       return [...tagStatistics].sort((a, b) => b.count - a.count);
     } else {
-      return [...tagStatistics]
-        .filter((item) => item.averageRating > 0)
-        .sort((a, b) => b.averageRating - a.averageRating);
+      // Without ratings: last
+      return [...tagStatistics].sort((a, b) => (b.averageRating ?? -1) - (a.averageRating ?? -1));
     }
   }, [tagStatistics, mode]);
 
-  const chartData = useMemo(() => {
-    if (sortedStatistics.length === 0) return null;
+  // The rating chart leaves out the participants without ratings; the table shows them.
+  const chartStatistics = useMemo(
+    () => (mode === 'count' ? sortedStatistics : sortedStatistics.filter((item) => item.averageRating !== null)),
+    [sortedStatistics, mode]
+  );
 
-    const labels = sortedStatistics.map(
-      (item) => item.tag.charAt(0).toUpperCase() + item.tag.slice(1)
+  const chartData = useMemo(() => {
+    if (chartStatistics.length === 0) return null;
+
+    const labels = chartStatistics.map(
+      (item) => tagLabel(item.tag)
     );
     const data = mode === 'count'
-      ? sortedStatistics.map((item) => item.count)
-      : sortedStatistics.map((item) => item.averageRating);
+      ? chartStatistics.map((item) => item.count)
+      : chartStatistics.map((item) => item.averageRating);
 
     return {
       labels,
       datasets: [
         {
           data,
-          backgroundColor: generateColors(sortedStatistics.length),
+          backgroundColor: generateColors(chartStatistics.length),
         },
       ],
     };
-  }, [sortedStatistics, mode]);
+  }, [chartStatistics, mode]);
 
   const chartOptions = useMemo(() => {
-    if (sortedStatistics.length === 0) return null;
+    if (chartStatistics.length === 0) return null;
 
     const maxValue = mode === 'count'
-      ? Math.max(...sortedStatistics.map((s) => s.count)) + STATISTICS_DIALOG_CONSTANTS.CHART_MAX_SCALE_OFFSET
+      ? Math.max(...chartStatistics.map((s) => s.count)) + STATISTICS_DIALOG_CONSTANTS.CHART_MAX_SCALE_OFFSET
       : STATISTICS_DIALOG_CONSTANTS.MAX_RATING;
 
     return {
@@ -98,13 +105,13 @@ export const useStatisticsDialog = (books: Book[]) => {
           callbacks: {
             label: (context: any) => {
               const index = context.dataIndex;
-              const tagInfo = sortedStatistics[index];
+              const tagInfo = chartStatistics[index];
               const lines: string[] = [];
               lines.push(`${t('dialogs.statistics.totalBooks')}: ${tagInfo.count}`);
               tagInfo.books.forEach((book) => {
                 lines.push(`${book.author} - ${book.title}. ${t('dialogs.statistics.rating')}: ${book.rating ?? '-'}`);
               });
-              if (tagInfo.averageRating > 0) {
+              if (tagInfo.averageRating !== null) {
                 lines.push(`${t('dialogs.statistics.averageRating')}: ${tagInfo.averageRating.toFixed(2)}`);
               }
               return lines;
@@ -130,7 +137,7 @@ export const useStatisticsDialog = (books: Book[]) => {
         },
       },
     };
-  }, [sortedStatistics, mode]);
+  }, [chartStatistics, mode]);
 
   const totalBooks = useMemo(() => {
     return tagStatistics.reduce((sum, item) => sum + item.count, 0);
@@ -145,6 +152,7 @@ export const useStatisticsDialog = (books: Book[]) => {
     : t('dialogs.statistics.modeRating');
 
   return {
+    sortedStatistics,
     chartData,
     chartOptions,
     totalBooks,

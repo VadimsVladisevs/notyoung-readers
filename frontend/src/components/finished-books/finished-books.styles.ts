@@ -9,7 +9,7 @@ export const containerStyles: SxProps<Theme> = {
 export const titleStyles: SxProps<Theme> = {
   textAlign: 'center',
   fontWeight: 700,
-  fontSize: { xs: '2rem', sm: '2.5rem', md: '4rem' },
+  fontSize: { xs: '1.5rem', sm: '2rem', md: '2.5rem' },
   my: { xs: 2, md: 4 },
 };
 

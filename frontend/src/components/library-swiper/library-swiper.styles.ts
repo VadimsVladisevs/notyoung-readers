@@ -11,7 +11,7 @@ export const containerStyles: SxProps<Theme> = {
 export const titleStyles: SxProps<Theme> = {
   textAlign: 'center',
   fontWeight: 700,
-  fontSize: { xs: '2rem', sm: '2.5rem', md: '4rem' },
+  fontSize: { xs: '1.5rem', sm: '2rem', md: '2.5rem' },
   my: { xs: 2, md: 4 },
 };
 
@@ -25,13 +25,38 @@ export const swiperContainerStyles: SxProps<Theme> = {
   },
 };
 
+export const gridStyles: SxProps<Theme> = {
+  display: 'grid',
+  gridTemplateColumns: {
+    xs: `repeat(auto-fill, minmax(${LIBRARY_SWIPER_CONSTANTS.CARD_WIDTH.xs - 20}px, 1fr))`,
+    sm: `repeat(auto-fill, minmax(${LIBRARY_SWIPER_CONSTANTS.CARD_WIDTH.sm}px, 1fr))`,
+  },
+  gap: { xs: 2, md: 3 },
+  listStyle: 'none',
+  m: 0,
+  p: 0,
+};
+
 export const cardStyles: SxProps<Theme> = {
+  // The pencil is placed on the cover, but outside the card's button.
+  position: 'relative',
   display: 'flex',
   flexDirection: 'column',
   textAlign: 'left',
 };
 
+export const openButtonStyles: SxProps<Theme> = {
+  display: 'block',
+  width: '100%',
+  textAlign: 'left',
+  '&.Mui-focusVisible > :first-of-type': {
+    outline: '3px solid',
+    outlineColor: 'primary.main',
+  },
+};
+
 export const coverContainerStyles: SxProps<Theme> = {
+  display: 'block',
   position: 'relative',
   aspectRatio: '2 / 3',
   borderRadius: 1,
@@ -108,7 +133,21 @@ export const filterBarStyles: SxProps<Theme> = {
   alignItems: 'center',
   justifyContent: 'center',
   gap: 2,
-  mb: 2,
+  mb: 1,
+};
+
+export const resultsBarStyles: SxProps<Theme> = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flexWrap: 'wrap',
+  columnGap: 2,
+  minHeight: 40,
+  mb: 1,
+};
+
+export const textButtonStyles: SxProps<Theme> = {
+  textTransform: 'none',
 };
 
 export const searchFieldStyles: SxProps<Theme> = {

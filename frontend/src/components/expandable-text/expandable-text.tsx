@@ -7,7 +7,7 @@ import * as styles from './expandable-text.styles';
 export interface ExpandableTextProps {
   text: string;
   /** Lines shown while collapsed. */
-  lines: number;
+  lines: styles.ExpandableTextLines;
   sx?: SxProps<Theme>;
 }
 

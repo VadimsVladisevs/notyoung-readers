@@ -20,24 +20,28 @@ const CurrentBook: React.FC<CurrentBookProps> = ({ book, onSelectClick, onEdit }
   return (
     <Box id={CURRENT_BOOK_CONSTANTS.SECTION_ID} sx={styles.containerStyles}>
       <Container maxWidth="lg">
-        <Typography variant="h2" component="h1" sx={styles.titleStyles}>
-          {t('sections.currentBook.title')}
-        </Typography>
-
         {book ? (
           <Box sx={styles.contentBoxStyles}>
-            <Box sx={styles.textContainerStyles}>
-              <Typography variant="h4" sx={styles.bookTitleStyles}>
-                {book.author}. {book.title}
+            <Box sx={styles.headingContainerStyles}>
+              <Typography variant="overline" component="p" sx={styles.labelStyles}>
+                {t('sections.currentBook.title')}
+              </Typography>
+              <Typography variant="h2" component="h1" sx={styles.bookTitleStyles}>
+                {book.title}
                 {onEdit && <EditBookButton book={book} onEdit={onEdit} sx={styles.editButtonStyles} />}
               </Typography>
+              <Typography color="text.secondary" sx={styles.authorStyles}>
+                {book.author}
+              </Typography>
+            </Box>
+            <Box sx={styles.textContainerStyles}>
               <ExpandableText
                 text={book.wiki}
                 lines={CURRENT_BOOK_CONSTANTS.DESCRIPTION_LINES}
                 sx={styles.bookDescriptionStyles}
               />
             </Box>
-            <Box sx={styles.imageContainerStyles}>
+            <Box sx={styles.imageContainerStyles(Boolean(book.image))}>
               <Box
                 component="img"
                 src={coverSrc(book)}
@@ -49,7 +53,10 @@ const CurrentBook: React.FC<CurrentBookProps> = ({ book, onSelectClick, onEdit }
           </Box>
         ) : (
           <Box sx={{ textAlign: 'center' }}>
-            <Typography variant="h5" sx={styles.placeholderTitleStyles}>
+            <Typography variant="overline" component="p" sx={styles.labelStyles}>
+              {t('sections.currentBook.title')}
+            </Typography>
+            <Typography variant="h2" component="h1" sx={styles.placeholderTitleStyles}>
               {t('sections.currentBook.noBook')}
             </Typography>
             {onSelectClick && (

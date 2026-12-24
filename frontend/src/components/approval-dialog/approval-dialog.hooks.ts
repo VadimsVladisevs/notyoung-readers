@@ -2,6 +2,19 @@ import { useState, useCallback, useEffect } from 'react';
 import { t } from '../../i18n';
 import { ApiError } from '../../services/api';
 
+/**
+ * How a confirmed choice went, judged by the refreshed books: nothing was saved (`failed`), only the rating was
+ * (`startFailed`), the refresh failed too (`unknown`), or someone else changed the books meanwhile (`changed`).
+ */
+export type ApprovalOutcome = 'done' | 'failed' | 'startFailed' | 'unknown' | 'changed';
+
+const OUTCOME_ERRORS: Record<Exclude<ApprovalOutcome, 'done'>, string> = {
+  failed: 'dialogs.approval.saveFailed',
+  startFailed: 'dialogs.approval.startFailed',
+  unknown: 'dialogs.approval.unknown',
+  changed: 'dialogs.approval.changed',
+};
+
 /** The current book's rating as typed (comma or dot), or null unless it's within 1–10. */
 export const parseRating = (value: string): number | null => {
   const rating = Number(value.replace(',', '.'));
@@ -11,17 +24,18 @@ export const parseRating = (value: string): number | null => {
 export const useApprovalDialog = (
   open: boolean,
   ratingRequired: boolean,
-  onConfirm: (rating: number | null) => Promise<void>
+  onConfirm: (rating: number | null) => Promise<ApprovalOutcome>,
+  onRecheck: () => Promise<ApprovalOutcome>
 ) => {
   const [rating, setRating] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<ApprovalOutcome | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!open) {
-      setRating('');
-      setError(null);
-    }
+    setRating('');
+    setError(null);
+    setOutcome(null);
   }, [open]);
 
   const handleRatingChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -32,6 +46,22 @@ export const useApprovalDialog = (
     }
   }, []);
 
+  const run = useCallback(async (action: () => Promise<ApprovalOutcome>) => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const result = await action();
+      setOutcome(result);
+      if (result !== 'done') setError(t(OUTCOME_ERRORS[result]));
+    } catch (err) {
+      const sessionExpired = err instanceof ApiError && err.status === 401;
+      setError(t(sessionExpired ? 'dialogs.approval.sessionExpired' : 'dialogs.approval.saveFailed'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const handleConfirm = useCallback(async () => {
     const ratingValue = parseRating(rating);
     if (ratingRequired && ratingValue === null) {
@@ -39,19 +69,10 @@ export const useApprovalDialog = (
       return;
     }
 
-    setLoading(true);
-    setError(null);
+    await run(() => onConfirm(ratingValue));
+  }, [rating, ratingRequired, onConfirm, run]);
 
-    try {
-      await onConfirm(ratingValue);
-      setRating('');
-    } catch (err) {
-      const sessionExpired = err instanceof ApiError && err.status === 401;
-      setError(t(sessionExpired ? 'dialogs.approval.sessionExpired' : 'dialogs.approval.saveFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [rating, ratingRequired, onConfirm]);
+  const handleRecheck = useCallback(() => run(onRecheck), [run, onRecheck]);
 
   const resetForm = useCallback(() => {
     setRating('');
@@ -61,9 +82,11 @@ export const useApprovalDialog = (
   return {
     rating,
     error,
+    outcome,
     loading,
     handleRatingChange,
     handleConfirm,
+    handleRecheck,
     resetForm,
   };
 };
