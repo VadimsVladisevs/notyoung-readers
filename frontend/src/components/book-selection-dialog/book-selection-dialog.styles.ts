@@ -57,6 +57,13 @@ export const cardStyles: SxProps<Theme> = {
 export const getCardStyles = (isSelected: boolean): SxProps<Theme> => ({
   display: 'flex',
   flexDirection: 'column',
+  alignItems: 'stretch',
+  justifyContent: 'flex-start',
+  textAlign: 'left',
+  '&.Mui-focusVisible': {
+    outline: '3px solid',
+    outlineColor: 'primary.main',
+  },
   border: isSelected ? '2px solid #4caf50' : '1px solid #ddd',
   borderRadius: 1,
   overflow: 'hidden',
@@ -71,6 +78,7 @@ export const cardImageContainerStyles: SxProps<Theme> = {
   width: '100%',
   height: 250,
   flexShrink: 0,
+  display: 'block',
 };
 
 export const cardImageStyles: SxProps<Theme> = {

@@ -53,7 +53,7 @@ The base config has no defaults. Production sets these env vars: `DB_URL` (Mongo
 - **Render** web service, runtime **Docker**, `./Dockerfile`, branch `main`, health check `/actuator/health`. Every push to `main` deploys. Plan Free: the JVM flags in the Dockerfile fit 512 MB, and the first request after 15 minutes idle is slow (cold start).
 - **Env vars**, set in the Render dashboard and never in the repo: `DB_URL` (Atlas URI of prod `readersDB`).
 - **Data:** MongoDB Atlas, database `readersDB`: `books`, `users`, and the covers in GridFS.
-- **Rollback:** the branch `legacy` holds the old Node.js app. In Render, set runtime Node, build `yarn install`, start `node app.js`, branch `legacy`. It reads the same `books` data and ignores GridFS and `roles`, but it serves covers only from its own files, so covers added in the new app don't show there. The Atlas password was rotated at cutover, so `DB_URL` stays the current one.
+- **Rollback:** the branch `legacy` holds the old Node.js app. In Render, set runtime Node, build `yarn install`, start `node app.js`, branch `legacy`. First drop the index that allows only one book in progress, because the old app starts the next book while it is still finishing the current one: `db.books.dropIndex("one_book_in_progress")` in `readersDB` (the new app creates it again at startup). It reads the same `books` data and ignores GridFS and `roles`, but it serves covers only from its own files, so covers added in the new app don't show there. The Atlas password was rotated at cutover, so `DB_URL` stays the current one.
 
 ## Docker image
 ```bash

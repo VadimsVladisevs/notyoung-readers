@@ -126,13 +126,6 @@ class ApiService {
     }
   }
 
-  async getRandomBook(booksId?: string[]): Promise<Book> {
-    const params = booksId?.length 
-      ? `?${booksId.map(id => `booksId=${id}`).join('&')}` 
-      : '';
-    return this.request<Book>(`${API_ROUTES.BOOKS_RANDOM}${params}`);
-  }
-
   // Statistics
   async getStatistics(): Promise<Statistics> {
     return this.request<Statistics>(API_ROUTES.STATISTICS);
@@ -150,7 +143,6 @@ export const deleteBook = (id: string) => apiService.deleteBookById(id);
 export const uploadCover = (id: string, file: File) => apiService.uploadCover(id, file);
 export const startBook = (id: string) => apiService.startBook(id);
 export const finishBook = (id: string, rating: number) => apiService.finishBook(id, { rating });
-export const getRandomBook = (booksId?: string[]) => apiService.getRandomBook(booksId);
 export const getStatistics = () => apiService.getStatistics();
 
 export default apiService;

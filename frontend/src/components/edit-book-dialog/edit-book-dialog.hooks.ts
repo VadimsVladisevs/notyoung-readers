@@ -23,10 +23,13 @@ const fromBook = (book: Book): Values => ({
 });
 
 const errorMessage = (err: unknown): string => {
-  if (err instanceof CoverUploadError) return t('dialogs.cover.uploadFailedEdit');
+  if (err instanceof CoverUploadError) {
+    return t(err.sessionExpired ? 'dialogs.cover.sessionExpiredEdit' : 'dialogs.cover.uploadFailedEdit');
+  }
   const status = err instanceof ApiError ? err.status : undefined;
   if (status === 401) return t('dialogs.addBook.sessionExpired');
   if (status === 409) return t('dialogs.editBook.inProgressConflict');
+  if (status === 412) return t('dialogs.editBook.changedMeanwhile');
   return t('dialogs.addBook.saveFailed');
 };
 

@@ -8,6 +8,7 @@ interface AuthContextType {
   isAdmin: boolean;
   /** Throws `ApiError` (401 on a wrong username or password). */
   login: (username: string, password: string) => Promise<void>;
+  /** Throws when it can't confirm that the session is gone; the user then stays logged in here too. */
   logout: () => Promise<void>;
   /** Forget the user after the backend said the session is gone (401 on a write). */
   sessionExpired: () => void;
@@ -31,9 +32,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const logout = useCallback(async () => {
     try {
       await api.apiService.logout();
-    } finally {
-      setUser(null);
+    } catch (err) {
+      // The server may have handled it anyway: ask who is logged in (throws too when offline).
+      if (await api.apiService.me()) throw err;
     }
+    setUser(null);
   }, []);
 
   const sessionExpired = useCallback(() => setUser(null), []);

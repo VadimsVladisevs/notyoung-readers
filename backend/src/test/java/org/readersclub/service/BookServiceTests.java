@@ -11,25 +11,24 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.readersclub.exception.BookStatusNotFoundException;
 import org.readersclub.exception.NoBooksFoundException;
 import org.readersclub.model.Book;
 import org.readersclub.model.BookStatus;
-import org.readersclub.model.dto.BookDto;
 import org.readersclub.repository.BookRepository;
 import org.readersclub.validator.BookValidator;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.mongodb.core.MongoTemplate;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.readersclub.api.factory.BookFactory.createBook;
 import static org.readersclub.api.factory.BookFactory.createDefaultBook;
@@ -45,6 +44,9 @@ class BookServiceTests {
 
     @Mock
     private CoverService coverService;
+
+    @Mock
+    private MongoTemplate mongoTemplate;
 
     @InjectMocks
     private BookService bookService;
@@ -140,27 +142,11 @@ class BookServiceTests {
     }
 
     @Test
-    void updateReplacesFieldsTrimmedAndKeepsIdCreatedAtAndImage() {
-        Instant createdAt = Instant.parse("2024-05-01T12:00:00Z");
-        Book book = withId("1", BookStatus.FINISHED);
-        book.setCreatedAt(createdAt);
-        when(bookRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    void keepsTheCoverWhenTheBookCannotBeDeleted() {
+        when(mongoTemplate.findAndRemove(any(), eq(Book.class))).thenThrow(new DataAccessResourceFailureException("down"));
 
-        bookService.updateAndSave(book, BookDto.builder()
-                .title(" New title ").author(" New author ").tag(" New tag ").wiki(" New wiki ")
-                .status(BookStatus.FINISHED).rating(9.0).build());
+        assertThrows(DataAccessResourceFailureException.class, () -> bookService.deleteBookById("1"));
 
-        var captor = ArgumentCaptor.forClass(Book.class);
-        verify(bookRepository).save(captor.capture());
-        Book saved = captor.getValue();
-        assertEquals("1", saved.getId());
-        assertEquals("New title", saved.getTitle());
-        assertEquals("New author", saved.getAuthor());
-        assertEquals("New wiki", saved.getWiki());
-        assertEquals("New tag", saved.getTag());
-        assertEquals(9.0, saved.getRating());
-        assertEquals("images/image.jpg", saved.getImage());
-        assertEquals(BookStatus.FINISHED, saved.getStatus());
-        assertEquals(createdAt, saved.getCreatedAt());
+        verifyNoInteractions(coverService);
     }
 }

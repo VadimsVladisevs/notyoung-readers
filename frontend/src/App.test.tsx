@@ -240,6 +240,37 @@ describe('App', () => {
       expect(screen.queryByRole('button', { name: 'Выбор книги' })).not.toBeInTheDocument();
     });
 
+    it('keeps the user logged in when the logout is not confirmed, and retries', async () => {
+      const user = await renderApp();
+      server.use(
+        http.post('/api/auth/logout', () => HttpResponse.error(), { once: true }),
+        http.get('/api/auth/me', () => HttpResponse.error(), { once: true }),
+      );
+
+      await clickMenuItem(user, 'Выйти');
+
+      expect(await screen.findByText(/Не удалось подтвердить выход/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Аккаунт ${ADMIN.username}` })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Повторить выход' }));
+
+      expect(await screen.findByRole('button', { name: 'Аккаунт' })).toBeInTheDocument();
+      expect(screen.queryByText(/Не удалось подтвердить выход/)).not.toBeInTheDocument();
+    });
+
+    it('counts a failed logout as done when the session is gone', async () => {
+      const user = await renderApp();
+      server.use(
+        http.post('/api/auth/logout', () => HttpResponse.error()),
+        http.get('/api/auth/me', () => HttpResponse.json({ status: 401 }, { status: 401 })),
+      );
+
+      await clickMenuItem(user, 'Выйти');
+
+      expect(await screen.findByRole('button', { name: 'Аккаунт' })).toBeInTheDocument();
+      expect(screen.queryByText(/Не удалось подтвердить выход/)).not.toBeInTheDocument();
+    });
+
     it('starts the next login with edit mode off', async () => {
       const user = await renderApp();
       await toggleEditMode(user);
@@ -379,20 +410,42 @@ describe('App', () => {
       expect(within(random).getByText(newBoris.title)).toBeInTheDocument();
     });
 
-    it('asks the backend for a random new book', async () => {
-      let url = '';
-      server.use(http.get('/api/books/random', ({ request }) => {
-        url = request.url;
-        return HttpResponse.json(newAnna);
-      }));
+    it('draws a random new book', async () => {
       const user = await renderApp();
       const dialog = await openSelectionDialog(user);
 
       await user.click(within(dialog).getByRole('button', { name: 'Случайный выбор' }));
 
       const random = await screen.findByRole('dialog', { name: /Случайная книга/ });
-      expect(within(random).getByText(newAnna.title)).toBeInTheDocument();
-      expect(new URL(url).search).toBe('');
+      expect(within(random).getByText(new RegExp(`${newAnna.title}|${newBoris.title}`))).toBeInTheDocument();
+    });
+
+    it('offers no draw without new books', async () => {
+      server.use(http.get('/api/books', () => HttpResponse.json([current, finishedHigh])));
+      const user = await renderApp();
+      const dialog = await openSelectionDialog(user);
+
+      expect(within(dialog).getByRole('button', { name: 'Случайный выбор' })).toBeDisabled();
+      expect(within(dialog).getByRole('button', { name: 'Подтвердить' })).toBeDisabled();
+    });
+
+    it('selects a book with the keyboard', async () => {
+      const user = await renderApp();
+      const dialog = await openSelectionDialog(user);
+      const card = within(dialog).getByRole('checkbox', { name: new RegExp(newBoris.title) });
+
+      within(dialog).getByRole('combobox').focus();
+      await user.tab();
+      await user.tab();
+      expect(card).toHaveFocus();
+      await user.keyboard(' ');
+      expect(card).toHaveAttribute('aria-checked', 'true');
+      expect(within(dialog).getByText('1')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
+
+      await user.keyboard(' ');
+      expect(card).toHaveAttribute('aria-checked', 'false');
+      expect(within(dialog).getByRole('button', { name: 'Подтвердить' })).toBeDisabled();
     });
   });
 
@@ -439,6 +492,23 @@ describe('App', () => {
         { path: `/api/books/${current.id}/finish`, csrf: 'tok', password: null, body: { rating: '8.50' } },
         { path: `/api/books/${newBoris.id}/start`, csrf: 'tok', password: null, body: undefined },
       ]);
+    });
+
+    it('opens with nothing selected after an approval', async () => {
+      mockWrites();
+      const { user, approval } = await openApprovalDialog();
+      server.use(http.get('/api/books', () => HttpResponse.json(allBooks.map((b) => {
+        if (b.id === current.id) return { ...b, status: 'finished', rating: 9 };
+        return b.id === newBoris.id ? { ...b, status: 'progress' } : b;
+      }))));
+      await user.type(within(approval).getByRole('textbox'), '9');
+      await user.click(within(approval).getByRole('button', { name: 'Подтвердить' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+      const dialog = await openSelectionDialog(user);
+
+      expect(within(dialog).getAllByRole('checkbox').map((card) => card.getAttribute('aria-checked'))).toEqual(['false']);
+      expect(within(dialog).getByRole('button', { name: 'Подтвердить' })).toBeDisabled();
     });
 
     it('says the session expired on 401 and hides book selection', async () => {
@@ -689,6 +759,32 @@ describe('App', () => {
     });
   });
 
+  it('shows an added book when the session expires before its cover upload', async () => {
+    let adds = 0;
+    mockCover(401);
+    const added: Book = { ...newAnna, id: 'a1', title: 'Вий', image: undefined };
+    server.use(http.post('/api/books/add', () => {
+      adds += 1;
+      server.use(http.get('/api/books', () => HttpResponse.json([...allBooks, added])));
+      return HttpResponse.json(added, { status: 201 });
+    }));
+    const user = await renderApp();
+    await toggleEditMode(user);
+    await user.click(screen.getAllByRole('button', { name: 'Добавить книгу' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: /Новая книга/ });
+    for (const label of ['Название', 'Автор', 'Участник', 'Описание']) {
+      await user.type(within(dialog).getByLabelText(label), 'Вий');
+    }
+    await user.upload(within(dialog).getByLabelText('Файл обложки'), jpeg());
+    await user.click(within(dialog).getByRole('button', { name: 'Добавить' }));
+
+    expect(await within(dialog).findByText(/Книга добавлена, но сессия истекла/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Добавить' })).toBeDisabled();
+    expect((await screen.findAllByRole('img', { name: 'Вий', hidden: true })).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Аккаунт', hidden: true })).toBeInTheDocument();
+    expect(adds).toBe(1);
+  });
+
   describe('edit book', () => {
     const editButtons = (title: string) => screen.queryAllByRole('button', { name: `Изменить «${title}»` });
 
@@ -701,7 +797,7 @@ describe('App', () => {
         http.patch('/api/books/:id/update', async ({ request, params }) => {
           const body = (await request.json()) as Record<string, unknown>;
           calls.push({ method: 'PATCH', path: new URL(request.url).pathname, csrf: request.headers.get(CSRF_HEADER), body });
-          books = books.map((b) => (b.id === params.id ? { ...b, ...body } : b));
+          books = books.map((b) => (b.id === params.id ? { ...b, ...body, updatedAt: `v${calls.length}` } : b));
           return HttpResponse.json(books.find((b) => b.id === params.id));
         }),
         http.delete('/api/books/:id', ({ request, params }) => {
@@ -770,7 +866,7 @@ describe('App', () => {
         method: 'PATCH',
         path: `/api/books/${finishedLow.id}/update`,
         csrf: 'tok',
-        body: { title: 'Шинель', author: finishedLow.author, tag: finishedLow.tag, wiki: finishedLow.wiki, status: 'finished', rating: 7.5 },
+        body: { title: 'Шинель', author: finishedLow.author, tag: finishedLow.tag, wiki: finishedLow.wiki, status: 'finished', rating: 7.5, updatedAt: finishedLow.updatedAt },
       }]);
       expect((await screen.findAllByText('Шинель', { exact: false })).length).toBeGreaterThan(0);
     });
@@ -787,6 +883,7 @@ describe('App', () => {
       await waitFor(() => expect(calls).toHaveLength(1));
       expect(calls[0].body).toEqual({
         title: finishedLow.title, author: finishedLow.author, tag: finishedLow.tag, wiki: finishedLow.wiki, status: 'new',
+        updatedAt: finishedLow.updatedAt,
       });
     });
 
@@ -864,6 +961,42 @@ describe('App', () => {
 
       expect(await within(dialog).findByText(/Изменения сохранены, но обложку загрузить не удалось/)).toBeInTheDocument();
       expect(calls).toHaveLength(1);
+
+      // The retry edits the version the first save made, not the one the dialog opened with.
+      mockCover();
+      await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(calls.map((c) => (c.body as Book).updatedAt)).toEqual([newAnna.updatedAt, 'v1']);
+    });
+
+    it('shows a saved edit when the session expires before the cover upload', async () => {
+      const calls = mockEdit();
+      mockCover(401);
+      const user = await renderApp();
+      const dialog = await openEditDialog(user, newAnna.title);
+
+      await user.type(within(dialog).getByLabelText('Название'), ' 2');
+      await user.upload(within(dialog).getByLabelText('Файл обложки'), jpeg());
+      await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+      expect(await within(dialog).findByText(/Изменения сохранены, но сессия истекла/)).toBeInTheDocument();
+      expect((await screen.findAllByRole('img', { name: `${newAnna.title} 2`, hidden: true })).length).toBeGreaterThan(0);
+      expect(calls).toHaveLength(1);
+    });
+
+    it('explains a 412: the book was changed elsewhere, and shows the current books', async () => {
+      server.use(http.patch('/api/books/:id/update', () => {
+        server.use(http.get('/api/books', () =>
+          HttpResponse.json(allBooks.map((b) => (b.id === newAnna.id ? { ...b, title: 'Другое' } : b)))));
+        return HttpResponse.json({ status: 412 }, { status: 412 });
+      }));
+      const user = await renderApp();
+      const dialog = await openEditDialog(user, newAnna.title);
+
+      await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+      expect(await within(dialog).findByText(/Книгу уже изменили в другом окне/)).toBeInTheDocument();
+      expect((await screen.findAllByRole('img', { name: 'Другое', hidden: true })).length).toBeGreaterThan(0);
     });
 
     it('deletes only after the confirmation', async () => {

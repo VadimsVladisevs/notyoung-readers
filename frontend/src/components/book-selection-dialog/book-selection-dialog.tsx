@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -10,6 +10,7 @@ import {
   TextField,
   InputAdornment,
   Badge,
+  ButtonBase,
   IconButton,
   Select,
   MenuItem,
@@ -30,7 +31,6 @@ export interface BookSelectionDialogProps {
   onClose: () => void;
   books: Book[];
   onSelectBook: (book: Book) => Promise<void>;
-  onGetRandomBook: () => Promise<Book | null>;
 }
 
 const BookSelectionDialog: React.FC<BookSelectionDialogProps> = ({
@@ -38,7 +38,6 @@ const BookSelectionDialog: React.FC<BookSelectionDialogProps> = ({
   onClose,
   books,
   onSelectBook,
-  onGetRandomBook,
 }) => {
   const fullScreen = useFullScreenDialog();
   const [searchQuery, setSearchQuery] = useState('');
@@ -72,38 +71,31 @@ const BookSelectionDialog: React.FC<BookSelectionDialogProps> = ({
     });
   }, [books, searchQuery, searchFilter]);
 
-  const handleRandomClick = async () => {
-    const book = await onGetRandomBook();
-    if (book) {
-      handleSetRandomBook(book);
-      handleOpenRandomDialog();
-    }
-  };
+  // A selected book can leave the list (it was started, edited or deleted): count and draw only from the list.
+  const candidates = books.filter((book) => selectedBooks.has(book.id));
 
-  const handleConfirmSelectedClick = () => {
-    if (selectedBooks.size === 0) return;
-    
-    const selectedBooksArray = books.filter(book => selectedBooks.has(book.id));
-    const randomIndex = Math.floor(Math.random() * selectedBooksArray.length);
-    const randomBook = selectedBooksArray[randomIndex];
-    
-    handleSetRandomBook(randomBook);
+  const draw = (from: Book[]) => {
+    handleSetRandomBook(from[Math.floor(Math.random() * from.length)]);
     handleOpenRandomDialog();
   };
+  const handleRandomClick = () => draw(books);
 
-  const handleClose = () => {
-    setSearchQuery('');
-    setSearchFilter(SEARCH_FILTER_OPTIONS.TAG);
-    handleClearSelection();
-    onClose();
-  };
+  // However it was closed (here, after an approval, on logout), it opens fresh.
+  useEffect(() => {
+    if (!open) {
+      setSearchQuery('');
+      setSearchFilter(SEARCH_FILTER_OPTIONS.TAG);
+      handleClearSelection();
+      handleCloseRandomDialog();
+    }
+  }, [open, handleClearSelection, handleCloseRandomDialog]);
 
   return (
     <>
-      <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} maxWidth="lg" fullWidth>
+      <Dialog fullScreen={fullScreen} open={open} onClose={onClose} maxWidth="lg" fullWidth>
         <DialogTitle sx={styles.dialogTitleStyles}>
           {t('dialogs.bookSelection.title')}
-          <IconButton onClick={handleClose} size="small">
+          <IconButton onClick={onClose} size="small">
             <CloseIcon />
           </IconButton>
         </DialogTitle>
@@ -152,12 +144,15 @@ const BookSelectionDialog: React.FC<BookSelectionDialogProps> = ({
               </Typography>
             ) : (
               filteredBooks.map((book) => (
-                <Box
+                <ButtonBase
                   key={book.id}
+                  role="checkbox"
+                  aria-checked={selectedBooks.has(book.id)}
+                  aria-label={`${book.title}, ${book.author}`}
                   sx={styles.getCardStyles(selectedBooks.has(book.id))}
                   onClick={() => handleToggleBookSelection(book)}
                 >
-                  <Box sx={styles.cardImageContainerStyles}>
+                  <Box component="span" sx={styles.cardImageContainerStyles}>
                     <Box
                       component="img"
                       src={coverSrc(book)}
@@ -166,15 +161,15 @@ const BookSelectionDialog: React.FC<BookSelectionDialogProps> = ({
                       sx={styles.cardImageStyles}
                     />
                   </Box>
-                  <Box sx={styles.cardBodyStyles}>
-                    <Typography sx={styles.cardTitleStyles}>
+                  <Box component="span" sx={styles.cardBodyStyles}>
+                    <Typography component="span" sx={styles.cardTitleStyles}>
                       {book.title}
                     </Typography>
-                    <Typography sx={styles.cardAuthorStyles}>
+                    <Typography component="span" sx={styles.cardAuthorStyles}>
                       {book.author}
                     </Typography>
                   </Box>
-                </Box>
+                </ButtonBase>
               ))
             )}
           </Box>
@@ -184,20 +179,21 @@ const BookSelectionDialog: React.FC<BookSelectionDialogProps> = ({
             onClick={handleRandomClick}
             color="error"
             variant="contained"
+            disabled={books.length === 0}
             sx={styles.randomButtonStyles}
           >
             {t('dialogs.bookSelection.randomButton')}
           </Button>
           <Box sx={styles.spacerBoxStyles} />
           <Badge 
-            badgeContent={selectedBooks.size} 
+            badgeContent={candidates.length} 
             color="error"
           >
             <Button
-              onClick={handleConfirmSelectedClick}
+              onClick={() => draw(candidates)}
               color="success"
               variant="contained"
-              disabled={selectedBooks.size === 0}
+              disabled={candidates.length === 0}
               sx={styles.confirmSelectedButtonStyles}
             >
               {t('dialogs.bookSelection.confirmSelectedButton')}

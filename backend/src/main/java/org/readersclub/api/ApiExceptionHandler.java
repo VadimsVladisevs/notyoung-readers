@@ -7,6 +7,7 @@ import org.readersclub.exception.CoverNotFoundException;
 import org.readersclub.exception.InvalidCoverException;
 import org.readersclub.exception.InvalidBookStateException;
 import org.readersclub.exception.NoBooksFoundException;
+import org.readersclub.exception.StaleBookException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -54,6 +55,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidBookStateException.class)
     public ProblemDetail handleConflict(InvalidBookStateException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    // Not 409, so the UI can tell it from "another book is in progress"
+    @ExceptionHandler(StaleBookException.class)
+    public ProblemDetail handleStale(StaleBookException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_FAILED, ex.getMessage());
     }
 
     @ExceptionHandler(Exception.class)

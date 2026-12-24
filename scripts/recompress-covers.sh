@@ -11,6 +11,7 @@
 # <backup-dir> must be a new, empty folder outside the repo: the originals go to <backup-dir>/original, the
 # shrunk files to <backup-dir>/shrunk. To undo, put the originals back with mongofiles put --replace.
 # The database is the second argument, default readersDB.
+# Safe while the site is in use: a cover changed after the backup is left alone. Exits 1 if a book's cover is missing.
 set -euo pipefail
 
 backup="${1:?Give a new, empty backup folder outside the repo}"
@@ -33,11 +34,12 @@ echo "1. Backing up every cover from $db"
 mongo '
   set -euo pipefail
   cd /backup/original
-  mongosh "$MONGO_URI" --quiet --eval "db.getSiblingDB(\"$DB\").getCollection(\"fs.files\").distinct(\"filename\").forEach(f => print(f))" > /tmp/names
-  while IFS= read -r f; do
-    mongofiles --uri "$MONGO_URI" --db "$DB" --quiet get --local "$f" "$f" > /dev/null
-  done < /tmp/names
-  expected=$(wc -l < /tmp/names); got=$(ls | wc -l)
+  # The ids too: step 3 replaces exactly the files saved here
+  mongosh "$MONGO_URI" --quiet --eval "db.getSiblingDB(\"$DB\").getCollection(\"fs.files\").find().forEach(f => print(f._id.toHexString() + \" \" + f.filename))" > /backup/ids
+  while read -r id f; do
+    mongofiles --uri "$MONGO_URI" --db "$DB" --quiet get_id --local "$f" "{\"\$oid\": \"$id\"}" > /dev/null
+  done < /backup/ids
+  expected=$(wc -l < /backup/ids); got=$(ls | wc -l)
   echo "   $got of $expected files saved"
   [ "$got" -eq "$expected" ] || { echo "   Backup incomplete, stopping" >&2; exit 1; }
 '
@@ -87,23 +89,36 @@ if [ "${APPLY:-}" != "1" ]; then
 fi
 
 echo "3. Replacing the shrunk covers in $db"
-mongo '
-  set -euo pipefail
-  cd /backup/shrunk
-  count=0
-  for f in *; do
-    [ -f "$f" ] || continue
-    mongofiles --uri "$MONGO_URI" --db "$DB" --quiet put --replace --type image/jpeg "$f" > /dev/null
-    count=$((count + 1))
-  done
-  echo "   Replaced $count files"
-  mongosh "$MONGO_URI" --quiet --eval "
-    const d = db.getSiblingDB(\"$DB\");
-    print(\"   Files in GridFS: \" + d.getCollection(\"fs.files\").countDocuments());
-    const names = new Set(d.getCollection(\"fs.files\").distinct(\"filename\"));
-    const missing = d.books.find({image: {\$exists: true}}, {title: 1, image: 1}).toArray()
-      .filter(b => !names.has(b.image.replace(/^images\//, \"\")));
-    print(\"   Books whose cover is missing: \" + missing.length);
-    missing.forEach(b => print(\"     \" + b.title + \" -> \" + b.image));
-  "
-'
+cat > "$backup/replace.js" <<'EOF'
+const fs = require("fs");
+const d = db.getSiblingDB(process.env.DB);
+const files = d.getCollection("fs.files"), chunks = d.getCollection("fs.chunks");
+const CHUNK = 255 * 1024;
+let replaced = 0;
+for (const line of fs.readFileSync("/backup/ids", "utf8").split("\n").filter(Boolean)) {
+  const oldId = ObjectId(line.slice(0, 24)), name = line.slice(25), path = "/backup/shrunk/" + name;
+  if (!fs.existsSync(path)) continue;
+  const bytes = fs.readFileSync(path), id = ObjectId();
+  for (let n = 0; n * CHUNK < bytes.length; n++) {
+    const part = bytes.subarray(n * CHUNK, (n + 1) * CHUNK);
+    chunks.insertOne({ files_id: id, n: Int32(n), data: BinData(0, part.toString("base64")) });
+  }
+  files.insertOne({ _id: id, filename: name, length: Long(String(bytes.length)), chunkSize: Int32(CHUNK),
+    uploadDate: new Date(), contentType: "image/jpeg" });
+  // Only if the original is still there: a cover uploaded or deleted since the backup wins, and the shrunk copy goes
+  const unused = files.deleteOne({ _id: oldId }).deletedCount === 1 ? oldId : id;
+  files.deleteOne({ _id: unused });
+  chunks.deleteMany({ files_id: unused });
+  if (unused === oldId) replaced++;
+  else print("   Skipped, changed since the backup: " + name);
+}
+print("   Replaced " + replaced + " files");
+print("   Files in GridFS: " + files.countDocuments());
+const names = new Set(files.distinct("filename"));
+const missing = d.books.find({ image: { $exists: true, $ne: null } }, { title: 1, image: 1 }).toArray()
+  .filter(b => !names.has(b.image.replace(/^images\//, "")));
+print("   Books whose cover is missing: " + missing.length);
+missing.forEach(b => print("     " + b.title + " -> " + b.image));
+if (missing.length > 0) process.exit(1);
+EOF
+mongo 'mongosh "$MONGO_URI" --quiet --file /backup/replace.js'

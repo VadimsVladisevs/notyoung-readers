@@ -42,7 +42,6 @@ const HomePage: React.FC = () => {
     handleCloseApprovalDialog,
     handleApprovalConfirm,
     handleApprovalRecheck,
-    handleGetRandomBook,
     handleOpenStatistics,
     handleCloseStatistics,
     loginDialogOpen,
@@ -59,6 +58,7 @@ const HomePage: React.FC = () => {
     handleDeleteBook,
     tags,
     handleLogout,
+    logoutFailed,
   } = useHomePage();
 
   return (
@@ -81,19 +81,34 @@ const HomePage: React.FC = () => {
       />
       
       <Box sx={styles.contentBoxStyles}>
-        {loadFailed && (
-          <Alert
-            severity={loaded ? 'warning' : 'error'}
-            sx={styles.loadAlertStyles}
-            action={
-              <Button color="inherit" size="small" onClick={refreshBooks} disabled={loading}>
-                {t('sections.load.retry')}
-              </Button>
-            }
-          >
-            {t(loaded ? 'sections.load.stale' : 'sections.load.failed')}
-          </Alert>
-        )}
+        <Box sx={styles.alertsStyles}>
+          {logoutFailed && (
+            <Alert
+              severity="error"
+              sx={styles.alertStyles}
+              action={
+                <Button color="inherit" size="small" onClick={handleLogout}>
+                  {t('sections.logout.retry')}
+                </Button>
+              }
+            >
+              {t('sections.logout.failed')}
+            </Alert>
+          )}
+          {loadFailed && (
+            <Alert
+              severity={loaded ? 'warning' : 'error'}
+              sx={styles.alertStyles}
+              action={
+                <Button color="inherit" size="small" onClick={refreshBooks} disabled={loading}>
+                  {t('sections.load.retry')}
+                </Button>
+              }
+            >
+              {t(loaded ? 'sections.load.stale' : 'sections.load.failed')}
+            </Alert>
+          )}
+        </Box>
 
         {loaded && (
           <>
@@ -123,7 +138,6 @@ const HomePage: React.FC = () => {
         onClose={handleCloseSelectionDialog}
         books={newBooks}
         onSelectBook={handleSelectBook}
-        onGetRandomBook={handleGetRandomBook}
       />
 
       <StatisticsDialog

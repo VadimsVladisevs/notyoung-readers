@@ -122,7 +122,7 @@ class SecurityTests extends IntegrationTest {
         MockHttpSession session = login(USERNAME, PASSWORD);
 
         mockMvc.perform(patch("/api/books/{id}/update", book.getId()).session(session).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content(EDIT_BODY))
+                        .contentType(MediaType.APPLICATION_JSON).content(withVersion(EDIT_BODY, book.getId())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("changed"));
     }

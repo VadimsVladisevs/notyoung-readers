@@ -11,18 +11,24 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.readersclub.IntegrationTest;
 import org.readersclub.model.Book;
 import org.readersclub.model.BookStatus;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.readersclub.api.factory.BookFactory.createBook;
 import static org.readersclub.api.factory.BookFactory.createDefaultBook;
+import static org.springframework.data.mongodb.core.query.Criteria.where;
+import static org.springframework.data.mongodb.core.query.Query.query;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -178,7 +184,12 @@ class BookControllerTests extends IntegrationTest {
                 {"title": "  New title ", "author": " New author ", "tag": " New tag ", "wiki": " New wiki ",
                  "status": "finished", "rating": 8}""";
 
+        /** Edits the current version of the book. */
         private ResultActions update(String id, String body) throws Exception {
+            return send(id, withVersion(body, id));
+        }
+
+        private ResultActions send(String id, String body) throws Exception {
             return mockMvc.perform(patch("/api/books/{id}/update", id).with(admin())
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(body));
@@ -240,6 +251,38 @@ class BookControllerTests extends IntegrationTest {
                     .andExpect(status().isConflict());
 
             assertEquals(BookStatus.NEW, bookRepository.findById(saved.getId()).orElseThrow().getStatus());
+        }
+
+        @Test
+        void rejectsAnEditOfAnOldVersion() throws Exception {
+            Book saved = save(BookStatus.PROGRESS);
+            String stale = withVersion("""
+                    {"title": "t", "author": "a", "tag": "x", "wiki": "w", "status": "progress"}""", saved.getId());
+            Thread.sleep(2); // updatedAt has millisecond precision
+            mockMvc.perform(patch("/api/books/{id}/finish", saved.getId()).with(admin())
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"rating\": 9}")).andExpect(status().isOk());
+
+            send(saved.getId(), stale).andExpect(status().isPreconditionFailed());
+
+            Book stored = bookRepository.findById(saved.getId()).orElseThrow();
+            assertEquals(BookStatus.FINISHED, stored.getStatus());
+            assertEquals(9.0, stored.getRating());
+            assertEquals("title", stored.getTitle());
+        }
+
+        @Test
+        void rejectsAnEditWithoutAVersion() throws Exception {
+            send(save(BookStatus.NEW).getId(), EDIT_BODY).andExpect(status().isPreconditionFailed());
+        }
+
+        @Test
+        void editsALegacyBookWithoutUpdatedAt() throws Exception {
+            Book saved = save(BookStatus.NEW);
+            mongoTemplate.updateFirst(query(where("id").is(saved.getId())), new Update().unset("updatedAt"), Book.class);
+
+            send(saved.getId(), EDIT_BODY)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.updatedAt").isNotEmpty());
         }
 
         @Test
@@ -317,6 +360,52 @@ class BookControllerTests extends IntegrationTest {
         void returns404WhenMissing() throws Exception {
             mockMvc.perform(patch("/api/books/{id}/start", MISSING_ID).with(admin()))
                     .andExpect(status().isNotFound());
+        }
+    }
+
+    @Nested
+    class OneBookInProgress {
+
+        private long inProgress() {
+            return bookRepository.findByStatus("progress").size();
+        }
+
+        private int start(Book book) throws Exception {
+            return mockMvc.perform(patch("/api/books/{id}/start", book.getId()).with(admin()))
+                    .andReturn().getResponse().getStatus();
+        }
+
+        @Test
+        void rejectsASecondStart() throws Exception {
+            save(BookStatus.PROGRESS);
+            Book second = save(BookStatus.NEW);
+
+            assertEquals(409, start(second));
+
+            assertEquals(BookStatus.NEW, bookRepository.findById(second.getId()).orElseThrow().getStatus());
+        }
+
+        @RepeatedTest(5)
+        void oneOfASimultaneousStartAndEditWins() throws Exception {
+            Book first = save(BookStatus.NEW);
+            Book second = save(BookStatus.NEW);
+            String edit = withVersion("""
+                    {"title": "t", "author": "a", "tag": "x", "wiki": "w", "status": "progress"}""", second.getId());
+
+            List<Integer> statuses = inParallel(
+                    () -> start(first),
+                    () -> mockMvc.perform(patch("/api/books/{id}/update", second.getId()).with(admin())
+                            .contentType(MediaType.APPLICATION_JSON).content(edit)).andReturn().getResponse().getStatus());
+
+            assertEquals(List.of(200, 409), statuses.stream().sorted().toList());
+            assertEquals(1, inProgress());
+        }
+
+        @Test
+        void theDatabaseRefusesASecondBookInProgress() {
+            save(BookStatus.PROGRESS);
+
+            assertThrows(DuplicateKeyException.class, () -> save(BookStatus.PROGRESS));
         }
     }
 

@@ -24,9 +24,8 @@ public class CoverController {
     private final CoverService coverService;
     private final BookService bookService;
 
-    // Public (outside /api). Browsers may reuse a cover without asking: an upload changes the book's updatedAt,
-    // so the UI requests the new cover at a new ?v= URL even when the name stays the same.
-    // The ETag is the GridFS file id, which changes on every upload; a matching If-None-Match gets 304.
+    // Public (outside /api). Browsers may reuse a cover without asking: every upload gets a new file name.
+    // The ETag is the GridFS file id; a matching If-None-Match gets 304.
     @GetMapping("/images/{filename}")
     public ResponseEntity<Resource> getCover(@PathVariable String filename) {
         GridFsResource cover = coverService.find(filename)
@@ -42,8 +41,8 @@ public class CoverController {
     @PutMapping("/api/books/{id}/cover")
     public ResponseEntity<Book> uploadCover(@PathVariable String id, @RequestPart("file") MultipartFile file) {
         log.info("Upload cover for book with id {}", id);
-        Book book = bookService.getBookById(id);
+        coverService.upload(bookService.getBookById(id), file);
 
-        return ResponseEntity.ok(coverService.upload(book, file));
+        return ResponseEntity.ok(bookService.getBookById(id));
     }
 }

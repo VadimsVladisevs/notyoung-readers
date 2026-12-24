@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useBooksContext } from '../../context/books-context';
 import { useAuthContext } from '../../context/auth-context';
 import { Book, BookDto, CreateBookDto } from '../../types';
@@ -7,12 +7,15 @@ import { CoverUploadError } from '../../utils/cover';
 import { shrinkCover } from '../../utils/shrink-cover';
 import { ApprovalOutcome } from '../approval-dialog';
 
-/** Uploads the cover of a saved book. A 401 stays an `ApiError`; any other failure becomes `CoverUploadError`. */
+const isSessionGone = (err: unknown) =>
+  (err instanceof api.ApiError && err.status === 401) || (err instanceof CoverUploadError && err.sessionExpired);
+
+/** Uploads the cover of a saved book. Any failure becomes `CoverUploadError`: the book itself is saved. */
 const uploadCover = async (id: string, cover: File) => {
   try {
     await api.uploadCover(id, await shrinkCover(cover));
   } catch (err) {
-    throw err instanceof api.ApiError && err.status === 401 ? err : new CoverUploadError();
+    throw new CoverUploadError(isSessionGone(err));
   }
 };
 
@@ -38,7 +41,10 @@ export const useHomePage = () => {
   const [loginDialogOpen, setLoginDialogOpen] = useState(false);
   const [addBookDialogOpen, setAddBookDialogOpen] = useState(false);
   const [editingBook, setEditingBook] = useState<Book | null>(null);
+  /** The version `editingBook` is saved over; moves on when an edit is saved but its cover upload fails. */
+  const editedVersion = useRef<string | undefined>(undefined);
   const [editMode, setEditMode] = useState(false);
+  const [logoutFailed, setLogoutFailed] = useState(false);
 
   // Edit mode starts off after every login, including one after an expired session.
   useEffect(() => {
@@ -117,10 +123,6 @@ export const useHomePage = () => {
     [refreshBooks, settleApproval]
   );
 
-  const handleGetRandomBook = useCallback(async () => {
-    return await api.getRandomBook();
-  }, []);
-
   const handleOpenStatistics = useCallback(() => {
     setStatisticsDialogOpen(true);
   }, []);
@@ -152,7 +154,7 @@ export const useHomePage = () => {
         await uploadCover(added.id, cover);
       }
     } catch (err) {
-      if (err instanceof api.ApiError && err.status === 401) {
+      if (isSessionGone(err)) {
         sessionExpired();
       }
       if (err instanceof CoverUploadError) {
@@ -166,6 +168,7 @@ export const useHomePage = () => {
   }, [refreshBooks, sessionExpired]);
 
   const handleOpenEditBook = useCallback((book: Book) => {
+    editedVersion.current = book.updatedAt;
     setEditingBook(book);
   }, []);
 
@@ -179,11 +182,11 @@ export const useHomePage = () => {
     try {
       await write(editingBook.id);
     } catch (err) {
-      if (err instanceof api.ApiError && err.status === 401) {
+      if (isSessionGone(err)) {
         sessionExpired();
       }
-      if (err instanceof CoverUploadError) {
-        // The edit was saved; show it
+      if (err instanceof CoverUploadError || (err instanceof api.ApiError && err.status === 412)) {
+        // The edit was saved, or someone else changed the book; show the current books
         await refreshBooks();
       }
       throw err;
@@ -194,7 +197,8 @@ export const useHomePage = () => {
 
   const handleEditBook = useCallback(
     (book: BookDto, cover: File | null) => writeEditingBook(async (id) => {
-      await api.editBook(id, book);
+      const saved = await api.editBook(id, { ...book, updatedAt: editedVersion.current });
+      editedVersion.current = saved.updatedAt;
       if (cover) {
         await uploadCover(id, cover);
       }
@@ -214,7 +218,12 @@ export const useHomePage = () => {
     setSelectionDialogOpen(false);
     setAddBookDialogOpen(false);
     setEditingBook(null);
-    await logout();
+    try {
+      await logout();
+      setLogoutFailed(false);
+    } catch {
+      setLogoutFailed(true);
+    }
   }, [logout]);
 
   return {
@@ -244,7 +253,6 @@ export const useHomePage = () => {
     handleCloseApprovalDialog,
     handleApprovalConfirm,
     handleApprovalRecheck,
-    handleGetRandomBook,
     handleOpenStatistics,
     handleCloseStatistics,
     loginDialogOpen,
@@ -261,5 +269,7 @@ export const useHomePage = () => {
     handleDeleteBook,
     tags,
     handleLogout,
+    /** The session may still be alive on the server. */
+    logoutFailed: logoutFailed && user !== null,
   };
 };
