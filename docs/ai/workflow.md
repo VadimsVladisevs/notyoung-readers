@@ -18,7 +18,7 @@
 | Try a protected write | `curl -c jar -b jar localhost:8080/api/auth/me` (sets `XSRF-TOKEN`), then send the cookie's value as `-H "X-XSRF-TOKEN: <token>"` with `-b jar -c jar` on `POST /api/auth/login` (JSON body) and the write. Without a login → 401, without the token → 403. The session cookie is `Secure`; curl still sends it to `localhost` |
 | Frontend build + tests | `cd frontend && npm run build && npm test` |
 | Run frontend | `npm run dev` → `http://localhost:5173`, `/api` and `/images` proxied to `:8080`; more in [frontend.md](frontend.md) |
-| App image (frontend + backend) | `docker build -t readers-club .` (repo root, ~2 min cold). Tests don't run inside; run them first. Covers aren't in the image: they come from the DB |
+| App image (frontend + backend) | `docker build -t readers-club .` (repo root, ~2 min cold). Tests don't run inside; run them first. Covers aren't in the image: they come from the DB. The build starts Spring once with a dummy `DB_URL` (`spring.context.exit=onRefresh`) to write the AOT cache, so **startup code that needs the DB before the context is refreshed breaks the build**. If the cache doesn't match the JVM, GC or jar, the JVM ignores it and just starts slower: check with `-e JAVA_TOOL_OPTIONS=-Xlog:aot`. Start at `--cpus=0.1 --memory=512m` on the dev machine (2026-12-24): 259 s without the cache, 110 s with it |
 | Run the image against local Mongo | `docker run --rm --memory=512m -p 8090:8080 -e DB_URL=mongodb://host.docker.internal:27017/readersDB readers-club` → `http://localhost:8090`. Log in with an account from `users` (the image runs without `dev`, so there's no seed) |
 | Legacy app | Only on branch `legacy` (prod rollback); not built or run on this branch |
 

@@ -18,12 +18,18 @@ RUN ./mvnw -B -q dependency:go-offline
 COPY backend/src/ src/
 COPY --from=frontend /build/frontend/dist/ src/main/resources/static/
 RUN ./mvnw -B -q -DskipTests package && cp target/readers-club-*.jar /build/app.jar
+# The AOT cache below only works with an unpacked jar
+RUN java -Djarmode=tools -jar /build/app.jar extract --destination /build/app
 
 # 3. Runtime
 FROM eclipse-temurin:25-jre
 RUN useradd --system --no-create-home app
-USER app
 WORKDIR /app
-COPY --from=backend /build/app.jar app.jar
+COPY --from=backend /build/app/ ./
+# Training run for a faster start: Spring starts and exits before serving, the JVM saves the loaded classes to app.aot.
+# It never uses the database, so DB_URL is a dummy. Use the same JVM and GC as the ENTRYPOINT, or the cache is ignored.
+RUN DB_URL=mongodb://localhost:27017 java -XX:AOTCacheOutput=app.aot -XX:+UseSerialGC -Dspring.context.exit=onRefresh -jar app.jar \
+    && test -s app.aot
+USER app
 # Render Free: 512 MB for the whole container. PORT comes from Render.
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-XX:+UseSerialGC", "-Xss512k", "-XX:+ExitOnOutOfMemoryError", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-XX:+UseSerialGC", "-Xss512k", "-XX:+ExitOnOutOfMemoryError", "-XX:AOTCache=app.aot", "-jar", "app.jar"]
